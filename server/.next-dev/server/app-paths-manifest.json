@@ -1,8 +1,8 @@
 {
-  "/api/auth/session/route": "app/api/auth/session/route.js",
-  "/api/health/route": "app/api/health/route.js",
-  "/api/admin/shops/route": "app/api/admin/shops/route.js",
-  "/api/admin/auth/session/route": "app/api/admin/auth/session/route.js",
-  "/api/admin/payments/route": "app/api/admin/payments/route.js",
-  "/api/admin/shops/[id]/route": "app/api/admin/shops/[id]/route.js"
+  "/api/auth/login/route": "app/api/auth/login/route.js",
+  "/api/shop/route": "app/api/shop/route.js",
+  "/api/payments/route": "app/api/payments/route.js",
+  "/api/plans/route": "app/api/plans/route.js",
+  "/api/admin/auth/logout/route": "app/api/admin/auth/logout/route.js",
+  "/api/admin/auth/session/route": "app/api/admin/auth/session/route.js"
 }
