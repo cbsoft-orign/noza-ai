@@ -10,6 +10,17 @@ export async function GET(request: NextRequest) {
 
   const { data: shop } = await supabase.from('shops').select('*').eq('id', session.shopId).eq('phone', session.phone).maybeSingle();
   if (!shop) return NextResponse.json({ ok: false, authenticated: false }, { status: 401 });
+  if (shop.status === 'suspended') {
+    return NextResponse.json(
+      {
+        ok: false,
+        authenticated: false,
+        suspended: true,
+        message: shop.suspended_reason || 'This shop account has been suspended.',
+      },
+      { status: 403 }
+    );
+  }
 
   const { data: user } = await supabase.from('users').select('*').eq('shop_id', shop.id).eq('phone', session.phone).maybeSingle();
   return NextResponse.json({

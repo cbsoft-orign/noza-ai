@@ -3,6 +3,7 @@ import { readShopSession } from '@/lib/shop-session';
 import { normalizeProductName } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { parseShopCommand } from '@/lib/shop-commands';
+import { recordUsageEvent } from '@/lib/telemetry';
 import { normalizeSpokenUnit } from '@/lib/intent';
 import { formatUnitAmount, formatUnitLabel, isDiscreteProductUnit, suggestProductUnit, PRODUCT_UNITS } from '@/lib/product-units';
 import type { ShopCommand } from '@/lib/shop-commands';
@@ -157,7 +158,24 @@ function notFoundMessage(productName: string) {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const session = readShopSession(request);
+  const response = await handleVoiceCommandPost(request, session);
+  const status = response.ok ? 'success' : response.status === 422 ? 'fallback' : 'error';
+  await recordUsageEvent({
+    shopId: session?.shopId ?? null,
+    channel: 'voice_command',
+    status,
+    latencyMs: Date.now() - startedAt,
+    detail: `http_${response.status}`,
+  });
+  return response;
+}
+
+async function handleVoiceCommandPost(
+  request: NextRequest,
+  session: ReturnType<typeof readShopSession>
+) {
   if (!session) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
 

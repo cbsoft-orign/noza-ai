@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { readShopSession } from '@/lib/shop-session';
 import { supabase } from '@/lib/supabase';
+import { recordUsageEvent } from '@/lib/telemetry';
 
 export const runtime = 'nodejs';
 
@@ -247,6 +248,21 @@ async function groqRequest(path: string, body: FormData | string, contentType?: 
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
+  const session = readShopSession(request);
+  const response = await handleTranscribePost(request);
+  const status = response.ok ? 'success' : 'error';
+  await recordUsageEvent({
+    shopId: session?.shopId ?? null,
+    channel: 'voice_transcribe',
+    status,
+    latencyMs: Date.now() - startedAt,
+    detail: `http_${response.status}`,
+  });
+  return response;
+}
+
+async function handleTranscribePost(request: NextRequest) {
   const corsHeaders = getCorsHeaders(request);
 
   if (!process.env.GROQ_API_KEY) {

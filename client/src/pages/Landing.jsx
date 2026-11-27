@@ -121,8 +121,17 @@ export default function Landing() {
       </section>
 
       {/* Footer */}
-      <footer className={`px-4 sm:px-8 py-5 sm:py-6 border-t text-center text-xs transition-colors ${dark ? 'border-[#202829] text-slate-400 bg-[#07090A]' : 'border-slate-200 text-slate-500 bg-white'}`}>
-        <p>{t.landing.footer}</p>
+      <footer className={`px-4 sm:px-8 py-5 sm:py-6 border-t text-xs transition-colors ${dark ? 'border-[#202829] text-slate-400 bg-[#07090A]' : 'border-slate-200 text-slate-500 bg-white'}`}>
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <p>{t.landing.footer}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/admin/login')}
+            className={`font-semibold transition hover:underline whitespace-nowrap shrink-0 ${dark ? 'text-slate-400 hover:text-[#08D9C0]' : 'text-slate-500 hover:text-[#087E73]'}`}
+          >
+            {t?.admin?.portalName || 'Super Admin'}
+          </button>
+        </div>
       </footer>
     </div>
   );

@@ -2,6 +2,8 @@ import type { ProductUnit } from '@/lib/product-units';
 
 export type Plan = 'free' | 'daily' | 'monthly';
 
+export type ShopStatus = 'active' | 'suspended';
+
 export type Shop = {
   id: string;
   phone: string;
@@ -10,6 +12,9 @@ export type Shop = {
   created_at: string;
   plan: Plan;
   credits: number;
+  status?: ShopStatus;
+  plan_expires_at?: string | null;
+  suspended_reason?: string | null;
 };
 
 export type Product = {
@@ -53,8 +58,12 @@ export type Payment = {
   shop_id: string;
   amount: number;
   type: '200_daily' | '5000_monthly';
-  status: 'pending' | 'paid';
+  status: 'pending' | 'paid' | 'rejected';
   momo_ref: string;
+  created_at?: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  review_note?: string | null;
 };
 
 export type User = {
@@ -65,14 +74,60 @@ export type User = {
   name: string;
 };
 
-export const db = {
-  shops: [] as Shop[],
-  products: [] as Product[],
-  users: [] as User[],
-  sales: [] as Sale[],
-  dailyReports: [] as DailyReport[],
-  payments: [] as Payment[],
+export type UsageEvent = {
+  id: string;
+  shop_id: string | null;
+  channel: 'voice_transcribe' | 'voice_command' | 'whatsapp' | 'api';
+  status: 'success' | 'fallback' | 'error';
+  latency_ms: number;
+  detail: string | null;
+  created_at: string;
 };
+
+export type AdminAuditLog = {
+  id: string;
+  admin_email: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
+export type AdminCredentialRecord = {
+  email: string;
+  salt: string;
+  hash: string;
+  createdAt: string;
+};
+
+type RuntimeDb = {
+  shops: Shop[];
+  products: Product[];
+  users: User[];
+  sales: Sale[];
+  dailyReports: DailyReport[];
+  payments: Payment[];
+  usageEvents: UsageEvent[];
+  adminAuditLogs: AdminAuditLog[];
+  adminCredential: AdminCredentialRecord | null;
+};
+
+const globalForDb = globalThis as typeof globalThis & { __nozaRuntimeDb?: RuntimeDb };
+
+export const db: RuntimeDb =
+  globalForDb.__nozaRuntimeDb ??
+  (globalForDb.__nozaRuntimeDb = {
+    shops: [],
+    products: [],
+    users: [],
+    sales: [],
+    dailyReports: [],
+    payments: [],
+    usageEvents: [],
+    adminAuditLogs: [],
+    adminCredential: null,
+  });
 
 
 export function getShopByPhone(phone: string) {
@@ -190,14 +245,10 @@ export function createPayment(shopId: string, amount: number, type: Payment['typ
     shop_id: shopId,
     amount,
     type,
-    status: 'paid',
+    status: 'pending',
     momo_ref: momoRef,
+    created_at: new Date().toISOString(),
   };
   db.payments.push(payment);
-  const shop = db.shops.find((entry) => entry.id === shopId);
-  if (shop) {
-    shop.plan = type === '5000_monthly' ? 'monthly' : 'daily';
-    shop.credits = type === '5000_monthly' ? 200 : 25;
-  }
   return payment;
 }

@@ -130,11 +130,20 @@ export default function SignIn() {
           </button>
         </form>
 
-        <div className="mt-6 text-center">
+        <div className="mt-6 text-center space-y-2">
           <p className={`text-xs sm:text-sm ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
             {t.auth.noShopYet}{' '}
             <button onClick={() => navigate('/signup')} className={`font-bold hover:underline ${dark ? 'text-[#08d9c0]' : 'text-[#087e73]'}`}>
               {t.auth.createShopLink}
+            </button>
+          </p>
+          <p>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/login')}
+              className={`text-xs font-medium hover:underline ${dark ? 'text-slate-500 hover:text-[#08d9c0]' : 'text-slate-500 hover:text-[#087e73]'}`}
+            >
+              {t?.admin?.portalName || 'Super Admin'}
             </button>
           </p>
         </div>

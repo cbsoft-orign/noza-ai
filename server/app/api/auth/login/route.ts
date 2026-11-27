@@ -12,6 +12,16 @@ export async function POST(request: NextRequest) {
 
     const { data: shop } = await supabase.from('shops').select('*').eq('phone', phone).maybeSingle();
     if (!shop) return NextResponse.json({ ok: false, message: 'Shop not found' }, { status: 404 });
+    if (shop.status === 'suspended') {
+      return NextResponse.json(
+        {
+          ok: false,
+          suspended: true,
+          message: shop.suspended_reason || 'This shop account has been suspended. Please contact NOZA support.',
+        },
+        { status: 403 }
+      );
+    }
 
     const { data: user } = await supabase.from('users').select('*').eq('shop_id', shop.id).eq('phone', phone).maybeSingle();
     const response = NextResponse.json({

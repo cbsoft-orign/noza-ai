@@ -8,7 +8,10 @@ create table if not exists shops (
   village text,
   created_at timestamptz default now(),
   plan text check (plan in ('free', 'daily', 'monthly')) default 'free',
-  credits integer default 20
+  credits integer default 20,
+  status text check (status in ('active', 'suspended')) default 'active',
+  plan_expires_at timestamptz,
+  suspended_reason text
 );
 
 create table if not exists products (
@@ -62,6 +65,40 @@ create table if not exists payments (
   shop_id uuid references shops(id) on delete cascade,
   amount numeric(12,2),
   type text check (type in ('200_daily', '5000_monthly')),
-  status text check (status in ('pending', 'paid')) default 'pending',
-  momo_ref text
+  status text check (status in ('pending', 'paid', 'rejected')) default 'pending',
+  momo_ref text,
+  created_at timestamptz default now(),
+  reviewed_at timestamptz,
+  reviewed_by text,
+  review_note text
+);
+
+create table if not exists usage_events (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid references shops(id) on delete set null,
+  channel text check (channel in ('voice_transcribe', 'voice_command', 'whatsapp', 'api')) not null,
+  status text check (status in ('success', 'fallback', 'error')) not null,
+  latency_ms integer default 0,
+  detail text,
+  created_at timestamptz default now()
+);
+
+create index if not exists idx_usage_events_created_at on usage_events(created_at desc);
+
+create table if not exists admin_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  admin_email text not null,
+  action text not null,
+  target_type text not null,
+  target_id text not null,
+  details jsonb default '{}'::jsonb,
+  created_at timestamptz default now()
+);
+
+create index if not exists idx_admin_audit_logs_created_at on admin_audit_logs(created_at desc);
+
+create table if not exists admin_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz default now()
 );

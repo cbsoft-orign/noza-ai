@@ -1,9 +1,8 @@
-import { createContext, useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { AppContext } from './appContext';
 import { apiUrl } from '../api';
 import { formatUnitAmount } from '../data/productUnits';
 import { getTranslations } from '../data/translations';
-
-export const AppContext = createContext();
 
 const LANG_STORAGE_KEY = 'noza_lang';
 

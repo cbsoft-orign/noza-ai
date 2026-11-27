@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { CreditCard, CheckCircle2, Zap, Smartphone, Check } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { CreditCard, CheckCircle2, Clock, XCircle, Zap, Smartphone, Check } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
 
 export default function Billing() {
-  const { shop, upgradePlan, theme, lang } = useApp();
+  const { shop, refreshShopData, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const [selectedPlan, setSelectedPlan] = useState('200_daily');
@@ -14,6 +14,26 @@ export default function Billing() {
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [payments, setPayments] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  const loadPayments = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl('/api/payments'), { credentials: 'include' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setPayments(data.items ?? []);
+      }
+    } catch {
+      // Ignore offline history fetch error
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPayments();
+  }, [loadPayments]);
 
   const handleGenerateRef = () => {
     setMomoRef(`MOMO-${Math.floor(100000 + Math.random() * 900000)}`);
@@ -38,9 +58,17 @@ export default function Billing() {
       });
       const data = await res.json();
       if (res.ok && data.ok) {
-        upgradePlan(selectedPlan);
-        setSuccessMsg(t.billing.upgradeSuccess(selectedPlan));
-        setTimeout(() => setSuccessMsg(''), 5000);
+        const refUsed = data.payment?.momo_ref || momoRef;
+        setSuccessMsg(
+          data.pendingApproval
+            ? (typeof t?.billing?.pendingSubmitted === 'function'
+                ? t.billing.pendingSubmitted(refUsed)
+                : `Payment ${refUsed} submitted for Super Admin approval.`)
+            : t.billing.upgradeSuccess(selectedPlan)
+        );
+        handleGenerateRef();
+        await Promise.all([loadPayments(), refreshShopData()]);
+        setTimeout(() => setSuccessMsg(''), 7000);
       } else {
         setErrorMsg(data.message || t.billing.paymentFailed);
       }
@@ -320,6 +348,85 @@ export default function Billing() {
             <span>{processing ? t.common.processing : t.billing.authorizeBtn}</span>
           </button>
         </form>
+      </div>
+
+      {/* Payment History & Verification Status */}
+      <div
+        className={`border rounded-3xl p-5 sm:p-6 transition-colors ${
+          dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div>
+            <h3 className={`font-bold text-base sm:text-lg ${dark ? 'text-white' : 'text-slate-900'}`}>
+              {t.billing.historyTitle}
+            </h3>
+            <p className={`text-xs ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+              {t.billing.historySubtitle}
+            </p>
+          </div>
+        </div>
+
+        {loadingHistory ? (
+          <div className="space-y-2 py-4">
+            <div className={`h-10 rounded-xl animate-pulse ${dark ? 'bg-[#1A2123]' : 'bg-slate-100'}`} />
+            <div className={`h-10 rounded-xl animate-pulse ${dark ? 'bg-[#1A2123]' : 'bg-slate-100'}`} />
+          </div>
+        ) : payments.length === 0 ? (
+          <p className={`text-xs sm:text-sm py-6 text-center ${dark ? 'text-[#747E80]' : 'text-slate-500'}`}>
+            {t.billing.historyEmpty}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className={`border-b text-[11px] uppercase tracking-wider ${dark ? 'border-[#202829] text-[#B4BABB]' : 'border-slate-200 text-slate-500'}`}>
+                  <th className="py-2.5 pr-4 font-semibold">{t.billing.colRef}</th>
+                  <th className="py-2.5 px-4 font-semibold">{t.billing.colPlan}</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">{t.billing.colAmount}</th>
+                  <th className="py-2.5 px-4 font-semibold">{t.billing.colStatus}</th>
+                  <th className="py-2.5 pl-4 font-semibold">{t.billing.colReviewed}</th>
+                </tr>
+              </thead>
+              <tbody className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-100'}`}>
+                {payments.map((p) => (
+                  <tr key={p.id} className={dark ? 'hover:bg-white/[0.02]' : 'hover:bg-slate-50'}>
+                    <td className={`py-3 pr-4 font-mono tabular-nums font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                      {p.momo_ref}
+                    </td>
+                    <td className={`py-3 px-4 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      {p.type === '5000_monthly' ? 'Monthly' : 'Daily'}
+                    </td>
+                    <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                      {Number(p.amount).toLocaleString()} RWF
+                    </td>
+                    <td className="py-3 px-4">
+                      {p.status === 'paid' ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-500 font-semibold">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>{t.billing.statusPaid}</span>
+                        </span>
+                      ) : p.status === 'rejected' ? (
+                        <span className="inline-flex items-center gap-1.5 text-red-500 font-semibold">
+                          <XCircle className="w-4 h-4 shrink-0" />
+                          <span>{t.billing.statusRejected}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-amber-500 font-semibold">
+                          <Clock className="w-4 h-4 shrink-0" />
+                          <span>{t.billing.statusPending}</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className={`py-3 pl-4 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                      {p.review_note || '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
