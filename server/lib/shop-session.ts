@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'crypto';
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { db } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
 
 export const SHOP_SESSION_COOKIE = 'noza_shop_session';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -59,4 +61,61 @@ export function shopSessionCookie(value: string) {
     path: '/',
     maxAge: SESSION_TTL_MS / 1000,
   };
+}
+
+export function getEffectiveShopStatus(shop: { id?: string; status?: string | null }): 'active' | 'suspended' {
+  if (shop.status === 'suspended') return 'suspended';
+  if (shop.status === 'active') return 'active';
+  if (shop.id && db.shopOverrides?.[shop.id]?.status === 'suspended') return 'suspended';
+  return 'active';
+}
+
+export function getEffectiveShopSuspensionReason(shop: { id?: string; suspended_reason?: string | null }): string {
+  if (shop.suspended_reason) return String(shop.suspended_reason);
+  if (shop.id && db.shopOverrides?.[shop.id]?.suspended_reason) {
+    return String(db.shopOverrides[shop.id].suspended_reason);
+  }
+  return 'This shop account has been suspended. Please contact NOZA support.';
+}
+
+export function suspendedShopResponse(shop: { id?: string; suspended_reason?: string | null }) {
+  return NextResponse.json(
+    {
+      ok: false,
+      suspended: true,
+      message: getEffectiveShopSuspensionReason(shop),
+    },
+    { status: 403 }
+  );
+}
+
+export async function ensureActiveShop(shopId: string): Promise<{ ok: true } | { ok: false; response: NextResponse }> {
+  if (db.shopOverrides?.[shopId]?.status === 'suspended') {
+    return {
+      ok: false,
+      response: suspendedShopResponse({ id: shopId }),
+    };
+  }
+  if (!supabase) {
+    const localShop = db.shops.find((s) => s.id === shopId);
+    if (localShop && getEffectiveShopStatus(localShop) === 'suspended') {
+      return { ok: false, response: suspendedShopResponse(localShop) };
+    }
+    return { ok: true };
+  }
+
+  const { data: shop } = await supabase.from('shops').select('*').eq('id', shopId).maybeSingle();
+  if (!shop) {
+    return {
+      ok: false,
+      response: NextResponse.json({ ok: false, message: 'Shop not found' }, { status: 404 }),
+    };
+  }
+  if (getEffectiveShopStatus(shop as { id?: string; status?: string | null }) === 'suspended') {
+    return {
+      ok: false,
+      response: suspendedShopResponse(shop as { id?: string; suspended_reason?: string | null }),
+    };
+  }
+  return { ok: true };
 }

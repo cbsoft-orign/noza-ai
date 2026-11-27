@@ -1,57 +1,163 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Search, RefreshCw, Download, X, ShieldAlert, CheckCircle2, Plus, Minus } from 'lucide-react';
+import { Search, RefreshCw, Download, X, ShieldAlert, CheckCircle2, Plus, Minus, Trash2, Pencil } from 'lucide-react';
 import { adminFetch, downloadCsvFile } from '../../context/adminApi';
 
 export default function AdminShops() {
   const { dark, t } = useOutletContext();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({ items: [], totalCount: 0, activeCount: 0, suspendedCount: 0 });
+  const [listError, setListError] = useState('');
+  const [listBanner, setListBanner] = useState(null);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [customCreditsDelta, setCustomCreditsDelta] = useState(25);
   const [planOverride, setPlanOverride] = useState('free');
   const [suspendReason, setSuspendReason] = useState('');
+  const [editProfile, setEditProfile] = useState({ name: '', phone: '', village: '', credits: 0 });
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    phone: '',
+    village: 'Nyabugogo',
+    ownerName: '',
+    plan: 'free',
+    credits: 20,
+    status: 'active',
+  });
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const loadShops = useCallback(async () => {
     setLoading(true);
+    setListError('');
     try {
       const params = new URLSearchParams();
       params.set('plan', planFilter);
       params.set('status', statusFilter);
-      if (query.trim()) params.set('q', query.trim());
+      if (debouncedQuery) params.set('q', debouncedQuery);
       const { res, data: payload } = await adminFetch(`/api/admin/shops?${params.toString()}`);
       if (res.ok && payload?.ok) {
         setData(payload);
+      } else if (res.status !== 401) {
+        setListError(payload?.message || 'Unable to load shops directory.');
       }
+    } catch {
+      setListError('Network error while loading shops directory.');
     } finally {
       setLoading(false);
     }
-  }, [planFilter, statusFilter, query]);
+  }, [planFilter, statusFilter, debouncedQuery]);
 
   useEffect(() => {
     loadShops();
   }, [loadShops]);
 
-  const openShopDetail = async (shopId) => {
+  const openShopDetail = async (shopId, preserveFeedback = false) => {
     setSelectedId(shopId);
     setLoadingDetail(true);
-    setFeedback(null);
+    setConfirmDeleteOpen(false);
+    if (!preserveFeedback) {
+      setFeedback(null);
+    }
     try {
       const { res, data: payload } = await adminFetch(`/api/admin/shops/${shopId}`);
       if (res.ok && payload?.ok) {
         setDetail(payload);
         setPlanOverride(payload.shop.plan);
         setSuspendReason(payload.shop.suspended_reason || '');
+        setEditProfile({
+          name: payload.shop.name || '',
+          phone: payload.shop.phone || '',
+          village: payload.shop.village || '',
+          credits: Number(payload.shop.credits ?? 0),
+        });
+      } else if (res.status !== 401) {
+        setFeedback({ type: 'error', text: payload?.message || 'Unable to load shop detail.' });
       }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error while loading shop detail.' });
     } finally {
       setLoadingDetail(false);
+    }
+  };
+
+  const handleCreateShop = async (e) => {
+    e.preventDefault();
+    setCreating(true);
+    setListBanner(null);
+    try {
+      const { res, data: payload } = await adminFetch('/api/admin/shops', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: createForm.name,
+          phone: createForm.phone,
+          village: createForm.village,
+          ownerName: createForm.ownerName || undefined,
+          plan: createForm.plan,
+          credits: Number(createForm.credits),
+          status: createForm.status,
+        }),
+      });
+      if (res.ok && payload?.ok) {
+        setCreateOpen(false);
+        setCreateForm({
+          name: '',
+          phone: '',
+          village: 'Nyabugogo',
+          ownerName: '',
+          plan: 'free',
+          credits: 20,
+          status: 'active',
+        });
+        setListBanner({ type: 'success', text: `Shop "${payload.shop.name}" created.` });
+        await loadShops();
+      } else {
+        setListBanner({ type: 'error', text: payload?.message || 'Failed to create shop.' });
+      }
+    } catch {
+      setListBanner({ type: 'error', text: 'Network error while creating shop.' });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteShop = async () => {
+    if (!selectedId) return;
+    setDeleting(true);
+    setFeedback(null);
+    try {
+      const { res, data: payload } = await adminFetch(`/api/admin/shops/${selectedId}`, {
+        method: 'DELETE',
+      });
+      if (res.ok && payload?.ok) {
+        const deletedName = detail?.shop?.name || selectedId;
+        setSelectedId('');
+        setDetail(null);
+        setConfirmDeleteOpen(false);
+        setListBanner({ type: 'success', text: `Shop "${deletedName}" deleted.` });
+        await loadShops();
+      } else {
+        setFeedback({ type: 'error', text: payload?.message || 'Unable to delete shop.' });
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error while deleting shop.' });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -66,7 +172,7 @@ export default function AdminShops() {
       });
       if (res.ok && payload?.ok) {
         setFeedback({ type: 'success', text: successMessage });
-        await Promise.all([loadShops(), openShopDetail(selectedId)]);
+        await Promise.all([loadShops(), openShopDetail(selectedId, true)]);
       } else {
         setFeedback({ type: 'error', text: payload?.message || 'Unable to update shop.' });
       }
@@ -116,6 +222,17 @@ export default function AdminShops() {
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
+            onClick={() => {
+              setListBanner(null);
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#08D9C0] text-black text-xs font-bold hover:bg-[#07c5ae] transition whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Shop</span>
+          </button>
+          <button
+            type="button"
             onClick={handleExportCsv}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${
               dark ? 'bg-[#101516] border-[#202829] text-slate-200 hover:border-[#08D9C0]' : 'bg-white border-slate-200 text-slate-700 hover:border-[#087E73]'
@@ -137,7 +254,26 @@ export default function AdminShops() {
         </div>
       </div>
 
+      {listBanner && (
+        <div
+          role={listBanner.type === 'error' ? 'alert' : 'status'}
+          className={`p-3.5 rounded-2xl border text-xs sm:text-sm font-medium ${
+            listBanner.type === 'error'
+              ? 'bg-red-500/10 border-red-500/40 text-red-500'
+              : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-500'
+          }`}
+        >
+          {listBanner.text}
+        </div>
+      )}
+
       {/* Filters & Table */}
+      {listError && (
+        <div role="alert" className="p-3.5 rounded-2xl border bg-red-500/10 border-red-500/40 text-red-500 text-xs sm:text-sm font-medium">
+          {listError}
+        </div>
+      )}
+
       <div className={`rounded-2xl border p-5 space-y-4 ${surfaceClass}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -339,6 +475,88 @@ export default function AdminShops() {
                   </div>
                 </div>
 
+                {/* Edit Shop Profile */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    applyShopUpdate(
+                      {
+                        name: editProfile.name,
+                        phone: editProfile.phone,
+                        village: editProfile.village,
+                        credits: Number(editProfile.credits),
+                      },
+                      'Shop profile saved.'
+                    );
+                  }}
+                  className={`space-y-3 pb-5 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#08D9C0] flex items-center gap-1.5">
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit Shop Details</span>
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Shop Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={editProfile.name}
+                        onChange={(e) => setEditProfile((p) => ({ ...p, name: e.target.value }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm ${
+                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Phone</label>
+                      <input
+                        type="tel"
+                        required
+                        value={editProfile.phone}
+                        onChange={(e) => setEditProfile((p) => ({ ...p, phone: e.target.value }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-mono ${
+                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Village / Market</label>
+                      <input
+                        type="text"
+                        required
+                        value={editProfile.village}
+                        onChange={(e) => setEditProfile((p) => ({ ...p, village: e.target.value }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm ${
+                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Credits Balance</label>
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={editProfile.credits}
+                        onChange={(e) => setEditProfile((p) => ({ ...p, credits: Number(e.target.value) }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-mono ${
+                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 rounded-xl bg-[#08D9C0] text-black text-xs font-bold hover:bg-[#07c5ae] transition disabled:opacity-50"
+                  >
+                    {t.admin.saveChanges}
+                  </button>
+                </form>
+
                 {/* Adjust AI Credits */}
                 <div className={`space-y-2.5 pb-5 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
                   <p className="text-xs font-bold uppercase tracking-wider text-[#08D9C0]">{t.admin.creditsAdjust}</p>
@@ -459,7 +677,7 @@ export default function AdminShops() {
                 </div>
 
                 {/* Recent Payments */}
-                <div className="space-y-2">
+                <div className={`space-y-2 pb-5 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
                   <p className="text-xs font-bold uppercase tracking-wider">Recent MoMo Submissions</p>
                   {detail.recentPayments.length === 0 ? (
                     <p className={`text-xs ${mutedText}`}>No MoMo submissions from this shop.</p>
@@ -476,9 +694,227 @@ export default function AdminShops() {
                     </div>
                   )}
                 </div>
+
+                {/* Products Inventory Snapshot */}
+                <div className={`space-y-2 pb-5 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
+                  <p className="text-xs font-bold uppercase tracking-wider">
+                    Registered Products ({detail.shop.products_count})
+                  </p>
+                  {(detail.products ?? []).length === 0 ? (
+                    <p className={`text-xs ${mutedText}`}>No products added by this shop yet.</p>
+                  ) : (
+                    <div className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-100'}`}>
+                      {detail.products.slice(0, 8).map((prod) => (
+                        <div key={prod.id} className="py-2 flex items-center justify-between text-xs gap-3">
+                          <span className="font-medium truncate">{prod.name}</span>
+                          <span className={`font-mono tabular-nums shrink-0 ${mutedText}`}>
+                            {prod.quantity} {prod.unit} · {Number(prod.selling_price).toLocaleString()} RWF
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Recent Sales Snapshot */}
+                <div className={`space-y-2 pb-5 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
+                  <p className="text-xs font-bold uppercase tracking-wider">
+                    Recent Sales ({detail.shop.sales_count})
+                  </p>
+                  {(detail.recentSales ?? []).length === 0 ? (
+                    <p className={`text-xs ${mutedText}`}>No sales recorded by this shop yet.</p>
+                  ) : (
+                    <div className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-100'}`}>
+                      {detail.recentSales.slice(0, 6).map((sale) => (
+                        <div key={sale.id} className="py-2 flex items-center justify-between text-xs gap-3">
+                          <span className={`font-mono ${mutedText}`}>
+                            {sale.created_at.replace('T', ' ').slice(0, 16)} · {sale.sold_by}
+                          </span>
+                          <span className="font-mono tabular-nums font-semibold">
+                            {Number(sale.quantity_sold)} × {Number(sale.selling_price_at_time).toLocaleString()} RWF
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Danger Zone: Delete Shop */}
+                <div className="space-y-3 pt-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-red-500">Danger Zone</p>
+                  {!confirmDeleteOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteOpen(true)}
+                      className={`w-full py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition ${
+                        dark
+                          ? 'border-red-500/40 text-red-400 hover:bg-red-500/10'
+                          : 'border-red-200 text-red-600 hover:bg-red-50'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Shop Permanently</span>
+                    </button>
+                  ) : (
+                    <div className="p-3.5 rounded-xl border border-red-500/40 bg-red-500/10 space-y-3">
+                      <p className="text-xs text-red-500 font-medium">
+                        Delete &ldquo;{detail.shop.name}&rdquo; and all its products, sales, and payments? This cannot be undone.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={handleDeleteShop}
+                          className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {deleting ? 'Deleting...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteOpen(false)}
+                          className={`px-3 py-2 rounded-lg border text-xs font-semibold ${
+                            dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-700 bg-white'
+                          }`}
+                        >
+                          {t.common.cancel}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Create Shop Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleCreateShop}
+            className={`w-full max-w-lg rounded-2xl border p-6 space-y-4 ${surfaceClass}`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className={`text-lg font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                Register New Shop
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className={`p-1.5 rounded-lg border ${dark ? 'border-[#202829] text-slate-400' : 'border-slate-200 text-slate-500'}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Shop Name</label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.name}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Duka Kigali"
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Phone Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={createForm.phone}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))}
+                  placeholder="250788000123"
+                  className={`w-full px-3 py-2 rounded-xl border text-sm font-mono ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Village / Market</label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.village}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, village: e.target.value }))}
+                  placeholder="Nyabugogo"
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Owner Name (optional)</label>
+                <input
+                  type="text"
+                  value={createForm.ownerName}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, ownerName: e.target.value }))}
+                  placeholder="Jean Bosco"
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Initial Plan</label>
+                <select
+                  value={createForm.plan}
+                  onChange={(e) => {
+                    const nextPlan = e.target.value;
+                    setCreateForm((f) => ({
+                      ...f,
+                      plan: nextPlan,
+                      credits: nextPlan === 'monthly' ? 200 : nextPlan === 'daily' ? 25 : 20,
+                    }));
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <option value="free">Free Tier</option>
+                  <option value="daily">Daily</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Initial AI Credits</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={createForm.credits}
+                  onChange={(e) => setCreateForm((f) => ({ ...f, credits: Number(e.target.value) }))}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm font-mono ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className={`px-4 py-2 rounded-xl border text-xs font-semibold ${
+                  dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-700'
+                }`}
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={creating}
+                className="px-4 py-2 rounded-xl bg-[#08D9C0] text-black text-xs font-bold hover:bg-[#07c5ae] transition disabled:opacity-50"
+              >
+                {creating ? 'Creating...' : 'Create Shop'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

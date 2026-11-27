@@ -18,6 +18,8 @@ export default function AdminOverview() {
   const [analytics, setAnalytics] = useState(null);
   const [pendingPayments, setPendingPayments] = useState([]);
   const [busyId, setBusyId] = useState('');
+  const [rejectingItem, setRejectingItem] = useState(null);
+  const [rejectNote, setRejectNote] = useState('');
   const [banner, setBanner] = useState(null);
 
   const loadData = useCallback(async () => {
@@ -29,9 +31,13 @@ export default function AdminOverview() {
       ]);
       if (analyticsRes.res.ok && analyticsRes.data?.ok) {
         setAnalytics(analyticsRes.data);
+      } else if (analyticsRes.res.status !== 401) {
+        setBanner({ type: 'error', text: analyticsRes.data?.message || 'Unable to load platform analytics.' });
       }
       if (paymentsRes.res.ok && paymentsRes.data?.ok) {
         setPendingPayments(paymentsRes.data.items ?? []);
+      } else if (paymentsRes.res.status !== 401) {
+        setBanner({ type: 'error', text: paymentsRes.data?.message || 'Unable to load pending payments.' });
       }
     } catch {
       setBanner({ type: 'error', text: 'Unable to load platform overview.' });
@@ -44,11 +50,10 @@ export default function AdminOverview() {
     loadData();
   }, [loadData]);
 
-  const handleReview = async (paymentId, action) => {
+  const handleReview = async (paymentId, action, note) => {
     setBusyId(paymentId);
     setBanner(null);
     try {
-      const note = action === 'reject' ? 'Rejected from overview queue' : undefined;
       const { res, data } = await adminFetch(`/api/admin/payments/${paymentId}`, {
         method: 'PATCH',
         body: JSON.stringify({ action, note }),
@@ -61,6 +66,9 @@ export default function AdminOverview() {
               ? 'Payment approved and shop plan upgraded.'
               : 'Payment marked as rejected.',
         });
+        setRejectingItem(null);
+        setRejectNote('');
+        window.dispatchEvent(new CustomEvent('noza:admin-payments-updated'));
         await loadData();
       } else {
         setBanner({ type: 'error', text: data?.message || 'Action failed.' });
@@ -228,6 +236,7 @@ export default function AdminOverview() {
                       </p>
                       <p className={`text-xs font-mono ${mutedText}`}>
                         {item.shop_phone} · {item.shop_village}
+                        {item.created_at ? ` · ${item.created_at.replace('T', ' ').slice(0, 16)}` : ''}
                       </p>
                     </td>
                     <td className="py-3 px-4 font-mono tabular-nums">
@@ -256,7 +265,10 @@ export default function AdminOverview() {
                         <button
                           type="button"
                           disabled={busyId === item.id}
-                          onClick={() => handleReview(item.id, 'reject')}
+                          onClick={() => {
+                            setRejectingItem(item);
+                            setRejectNote('');
+                          }}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition disabled:opacity-50 ${
                             dark
                               ? 'border-[#202829] text-red-400 hover:border-red-500/50'
@@ -389,6 +401,57 @@ export default function AdminOverview() {
           </div>
         </div>
       </div>
+
+      {/* Reject Reason Modal */}
+      {rejectingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className={`w-full max-w-md rounded-2xl border p-6 space-y-4 ${surfaceClass}`}>
+            <div>
+              <h3 className={`text-lg font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                Reject MoMo Payment
+              </h3>
+              <p className={`text-xs mt-1 ${mutedText}`}>
+                {rejectingItem.shop_name} · {rejectingItem.momo_ref} · {Number(rejectingItem.amount).toLocaleString()} RWF
+              </p>
+            </div>
+
+            <div>
+              <label className={`block text-xs font-semibold mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Rejection Reason (visible in shop billing history)
+              </label>
+              <input
+                type="text"
+                value={rejectNote}
+                onChange={(e) => setRejectNote(e.target.value)}
+                placeholder="e.g. MoMo transaction reference not received"
+                className={`w-full rounded-xl px-3.5 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-red-500/30 ${
+                  dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRejectingItem(null)}
+                className={`px-4 py-2 rounded-xl border text-xs font-semibold ${
+                  dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-700'
+                }`}
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === rejectingItem.id}
+                onClick={() => handleReview(rejectingItem.id, 'reject', rejectNote.trim() || 'Reference not verified')}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition disabled:opacity-50"
+              >
+                Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

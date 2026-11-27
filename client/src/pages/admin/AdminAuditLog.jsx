@@ -8,14 +8,20 @@ export default function AdminAuditLog() {
   const [loading, setLoading] = useState(true);
   const [logs, setLogs] = useState([]);
   const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const { res, data } = await adminFetch('/api/admin/telemetry?range=all');
       if (res.ok && data?.ok) {
         setLogs(data.auditLogs ?? []);
+      } else if (res.status !== 401) {
+        setError(data?.message || 'Unable to load admin audit log.');
       }
+    } catch {
+      setError('Network error while loading admin audit log.');
     } finally {
       setLoading(false);
     }
@@ -62,6 +68,12 @@ export default function AdminAuditLog() {
           <span>{t.admin.refresh}</span>
         </button>
       </div>
+
+      {error && (
+        <div role="alert" className="p-3.5 rounded-2xl border bg-red-500/10 border-red-500/40 text-red-500 text-xs sm:text-sm font-medium">
+          {error}
+        </div>
+      )}
 
       <div className={`rounded-2xl border p-5 space-y-4 ${surfaceClass}`}>
         <div className="relative max-w-sm">

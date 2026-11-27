@@ -1,4 +1,4 @@
-// File: /app/applet/server/app/api/auth/session/route.ts
+// File: C:\Users\ELOHOME\Documents\GitHub\noza-ai\server\app\api\auth\session\route.ts
 import * as entry from '../../../../../../app/api/auth/session/route.js'
 import type { NextRequest } from 'next/server.js'
 

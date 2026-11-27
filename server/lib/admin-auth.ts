@@ -199,7 +199,10 @@ export function readAdminSession(request: NextRequest): AdminSession | null {
 function isHttpsRequest(request: NextRequest): boolean {
   const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
   if (forwardedProto === 'https') return true;
+  if (forwardedProto === 'http') return false;
   if (request.nextUrl.protocol === 'https:') return true;
+  const host = request.headers.get('host') ?? '';
+  if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) return false;
   return process.env.NODE_ENV === 'production';
 }
 

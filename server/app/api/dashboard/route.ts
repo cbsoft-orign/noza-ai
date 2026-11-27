@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { readShopSession } from '@/lib/shop-session';
+import {
+  getEffectiveShopStatus,
+  readShopSession,
+  suspendedShopResponse,
+} from '@/lib/shop-session';
 import type { NextRequest } from 'next/server';
 
 export async function GET(request: NextRequest) {
@@ -13,6 +16,10 @@ export async function GET(request: NextRequest) {
     supabase.from('products').select('*').eq('shop_id', auth.shopId),
     supabase.from('shops').select('*').eq('id', auth.shopId),
   ]);
+  const shop = (shops ?? [])[0];
+  if (shop && getEffectiveShopStatus(shop) === 'suspended') {
+    return suspendedShopResponse(shop);
+  }
   const mappedSales = (sales as any[]).map((sale) => ({
     ...sale,
     quantity_sold: Number(sale.quantity_sold),

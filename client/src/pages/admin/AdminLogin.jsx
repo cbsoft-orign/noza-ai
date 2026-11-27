@@ -30,6 +30,9 @@ export default function AdminLogin() {
           navigate('/admin', { replace: true });
           return;
         }
+        if (!res.ok && res.status !== 401) {
+          setError(data?.message || t.auth.backendUnavailable);
+        }
         setSetupRequired(Boolean(data?.setupRequired));
         if (data?.configuredEmailHint) {
           setEmail(data.configuredEmailHint);

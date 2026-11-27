@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { readShopSession } from '@/lib/shop-session';
+import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { getPlanByTier } from '@/lib/plans';
 import { normalizeProductName } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { parseShopCommand } from '@/lib/shop-commands';
@@ -178,6 +179,8 @@ async function handleVoiceCommandPost(
 ) {
   if (!session) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+  const activeCheck = await ensureActiveShop(session.shopId);
+  if (!activeCheck.ok) return activeCheck.response;
 
   try {
     const body = await request.json();
@@ -339,13 +342,14 @@ async function handleVoiceCommandPost(
       if (!shop) return NextResponse.json({ ok: false, message: 'Ntabwo mbona iduka rifitanye isano n’iyi konti.' }, { status: 404 });
 
       if (shop.plan === 'free') {
+        const freePlan = await getPlanByTier('free');
         const { count, error: countError } = await supabase
           .from('products')
           .select('*', { count: 'exact', head: true })
           .eq('shop_id', session.shopId);
         if (countError) return NextResponse.json({ ok: false, message: countError.message }, { status: 500 });
-        if ((count ?? 0) >= 10) {
-          return NextResponse.json({ ok: false, message: 'Iduka rigeze ku bicuruzwa 10 bya Free Plan. Hindura gahunda kugira ngo wongere ibindi.' }, { status: 409 });
+        if (freePlan.productLimit !== null && (count ?? 0) >= freePlan.productLimit) {
+          return NextResponse.json({ ok: false, message: `Iduka rigeze ku bicuruzwa ${freePlan.productLimit} bya Free Plan. Hindura gahunda kugira ngo wongere ibindi.` }, { status: 409 });
         }
       }
 

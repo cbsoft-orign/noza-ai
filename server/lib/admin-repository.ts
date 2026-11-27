@@ -1,6 +1,8 @@
 import { env } from '@/lib/env';
+import { getPaymentPlans, getPlanByPaymentType, getPlanByTier } from '@/lib/plans';
 import {
   db,
+  normalizePhone,
   type AdminAuditLog,
   type Payment,
   type Plan,
@@ -46,11 +48,14 @@ function toDayKey(iso?: string | null): string {
 }
 
 function normalizeShop(raw: Record<string, unknown>): Shop {
-  const statusVal = raw.status === 'suspended' ? 'suspended' : 'active';
+  const id = String(raw.id);
+  const override = db.shopOverrides?.[id];
+  const rawStatus = raw.status ?? override?.status;
+  const statusVal: ShopStatus = rawStatus === 'suspended' ? 'suspended' : 'active';
   const planVal: Plan =
     raw.plan === 'monthly' ? 'monthly' : raw.plan === 'daily' ? 'daily' : 'free';
   return {
-    id: String(raw.id),
+    id,
     phone: String(raw.phone ?? ''),
     name: String(raw.name ?? 'Unnamed Shop'),
     village: String(raw.village ?? 'Kigali'),
@@ -58,26 +63,33 @@ function normalizeShop(raw: Record<string, unknown>): Shop {
     plan: planVal,
     credits: Number(raw.credits ?? 0),
     status: statusVal,
-    plan_expires_at: raw.plan_expires_at ? String(raw.plan_expires_at) : null,
-    suspended_reason: raw.suspended_reason ? String(raw.suspended_reason) : null,
+    plan_expires_at: raw.plan_expires_at
+      ? String(raw.plan_expires_at)
+      : override?.plan_expires_at ?? null,
+    suspended_reason: raw.suspended_reason
+      ? String(raw.suspended_reason)
+      : override?.suspended_reason ?? null,
   };
 }
 
 function normalizePayment(raw: Record<string, unknown>): Payment {
+  const id = String(raw.id);
+  const override = db.paymentOverrides?.[id];
+  const rawStatus = override?.status ?? raw.status;
   const statusVal: Payment['status'] =
-    raw.status === 'paid' ? 'paid' : raw.status === 'rejected' ? 'rejected' : 'pending';
+    rawStatus === 'paid' ? 'paid' : rawStatus === 'rejected' ? 'rejected' : 'pending';
   const typeVal: Payment['type'] = raw.type === '5000_monthly' ? '5000_monthly' : '200_daily';
   return {
-    id: String(raw.id),
+    id,
     shop_id: String(raw.shop_id ?? ''),
     amount: Number(raw.amount ?? (typeVal === '5000_monthly' ? 5000 : 200)),
     type: typeVal,
     status: statusVal,
     momo_ref: String(raw.momo_ref ?? ''),
     created_at: raw.created_at ? String(raw.created_at) : undefined,
-    reviewed_at: raw.reviewed_at ? String(raw.reviewed_at) : null,
-    reviewed_by: raw.reviewed_by ? String(raw.reviewed_by) : null,
-    review_note: raw.review_note ? String(raw.review_note) : null,
+    reviewed_at: raw.reviewed_at ? String(raw.reviewed_at) : override?.reviewed_at ?? null,
+    reviewed_by: raw.reviewed_by ? String(raw.reviewed_by) : override?.reviewed_by ?? null,
+    review_note: raw.review_note ? String(raw.review_note) : override?.review_note ?? null,
   };
 }
 
@@ -131,7 +143,7 @@ async function fetchCoreDatasets(): Promise<{
     supabase.from('shops').select('*').order('created_at', { ascending: false }),
     supabase.from('payments').select('*'),
     supabase.from('sales').select('*').order('created_at', { ascending: false }),
-    supabase.from('products').select('id, shop_id, name, selling_price, quantity'),
+    supabase.from('products').select('id, shop_id, name, unit, buying_price, selling_price, quantity, low_stock_threshold'),
   ]);
 
   const shops = (shopsRes.data ?? []).map((row) => normalizeShop(row as Record<string, unknown>));
@@ -203,10 +215,14 @@ export async function listAuditLogsDataset(limit = 100): Promise<AdminAuditLog[]
 }
 
 export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
-  const [{ dataSource, shops, payments, sales, products }, usageEvents] = await Promise.all([
+  const [{ dataSource, shops, payments, sales, products }, usageEvents, configuredPlans] = await Promise.all([
     fetchCoreDatasets(),
     fetchUsageEventsDataset(),
+    getPaymentPlans(),
   ]);
+  const freePlanCfg = configuredPlans.find((p) => p.id === 'free');
+  const dailyPlanCfg = configuredPlans.find((p) => p.id === 'daily');
+  const monthlyPlanCfg = configuredPlans.find((p) => p.id === 'monthly');
 
   const cutoff = getRangeCutoff(range);
   const cutoffIso = cutoff ? cutoff.toISOString() : null;
@@ -230,7 +246,9 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
 
   const subscriptionRevenueRwf = paidPaymentsInRange.reduce((sum, p) => sum + p.amount, 0);
   const totalPaidRevenueAllTimeRwf = paidPaymentsAll.reduce((sum, p) => sum + p.amount, 0);
-  const estimatedMrrRwf = monthlyShops.length * 5000 + dailyShops.length * 200 * 30;
+  const estimatedMrrRwf =
+    monthlyShops.length * (monthlyPlanCfg?.priceRwf ?? 5000) +
+    dailyShops.length * (dailyPlanCfg?.priceRwf ?? 200) * 30;
 
   const totalGmvRwf = salesInRange.reduce((sum, s) => sum + s.quantity_sold * s.selling_price_at_time, 0);
   const totalProfitRwf = salesInRange.reduce((sum, s) => sum + s.profit, 0);
@@ -251,7 +269,22 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
   const whatsappTotalCount = eventsInRange.filter((e) => e.channel === 'whatsapp').length;
 
   // Build daily trend series
-  const bucketDays = range === '7d' ? 7 : range === '90d' ? 90 : 30;
+  let bucketDays = range === '7d' ? 7 : range === '90d' ? 90 : 30;
+  if (range === 'all') {
+    const candidateDates = [
+      ...shops.map((s) => s.created_at),
+      ...sales.map((s) => s.created_at),
+      ...payments.map((p) => p.created_at).filter((v): v is string => Boolean(v)),
+    ].filter(Boolean);
+    if (candidateDates.length > 0) {
+      const earliestMs = candidateDates
+        .map((iso) => Date.parse(iso))
+        .filter((ms) => Number.isFinite(ms))
+        .reduce((min, ms) => Math.min(min, ms), Date.now());
+      const spanDays = Math.ceil((Date.now() - earliestMs) / (24 * 60 * 60 * 1000)) + 1;
+      bucketDays = Math.min(365, Math.max(30, spanDays));
+    }
+  }
   const seriesMap = new Map<
     string,
     { date: string; subscriptionRevenue: number; gmv: number; newShops: number; salesCount: number }
@@ -340,13 +373,13 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
   const planDistribution = [
     {
       tier: 'free',
-      label: 'Free Tier',
+      label: freePlanCfg?.name ?? 'Free Tier',
       count: freeShops.length,
       revenueRwf: 0,
     },
     {
       tier: 'daily',
-      label: 'Daily (200 RWF)',
+      label: `${dailyPlanCfg?.name ?? 'Daily'} (${(dailyPlanCfg?.priceRwf ?? 200).toLocaleString()} RWF)`,
       count: dailyShops.length,
       revenueRwf: paidPaymentsAll
         .filter((p) => p.type === '200_daily')
@@ -354,7 +387,7 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
     },
     {
       tier: 'monthly',
-      label: 'Monthly (5,000 RWF)',
+      label: `${monthlyPlanCfg?.name ?? 'Monthly'} (${(monthlyPlanCfg?.priceRwf ?? 5000).toLocaleString()} RWF)`,
       count: monthlyShops.length,
       revenueRwf: paidPaymentsAll
         .filter((p) => p.type === '5000_monthly')
@@ -480,9 +513,11 @@ export async function reviewAdminPayment(input: {
     const shop = db.shops.find((s) => s.id === payment.shop_id);
     if (input.action === 'approve' && shop) {
       const targetPlan: Plan = payment.type === '5000_monthly' ? 'monthly' : 'daily';
-      const bonusCredits = targetPlan === 'monthly' ? 200 : 25;
+      const planConfig = await getPlanByPaymentType(payment.type);
+      const bonusCredits = planConfig.credits;
+      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
       const expiry = new Date();
-      expiry.setDate(expiry.getDate() + (targetPlan === 'monthly' ? 30 : 1));
+      expiry.setDate(expiry.getDate() + durationDays);
       shop.plan = targetPlan;
       shop.credits = (shop.credits ?? 0) + bonusCredits;
       shop.plan_expires_at = expiry.toISOString();
@@ -538,7 +573,27 @@ export async function reviewAdminPayment(input: {
       .from('payments')
       .update({ status: newStatus })
       .eq('id', payment.id);
-    if (basicUpdateErr) updateErrorMessage = basicUpdateErr.message;
+
+    if (!basicUpdateErr) {
+      db.paymentOverrides[payment.id] = {
+        status: newStatus,
+        reviewed_at: nowIso,
+        reviewed_by: input.adminEmail,
+        review_note: cleanNote,
+      };
+    } else if (newStatus === 'rejected' && basicUpdateErr.message.includes('payments_status_check')) {
+      // Pre-migration DB check constraint only allows pending/paid; record runtime rejection overlay.
+      db.paymentOverrides[payment.id] = {
+        status: 'rejected',
+        reviewed_at: nowIso,
+        reviewed_by: input.adminEmail,
+        review_note: cleanNote,
+      };
+    } else {
+      updateErrorMessage = basicUpdateErr.message;
+    }
+  } else {
+    delete db.paymentOverrides[payment.id];
   }
 
   if (updateErrorMessage) {
@@ -554,27 +609,40 @@ export async function reviewAdminPayment(input: {
     if (rawShop) {
       const shop = normalizeShop(rawShop as Record<string, unknown>);
       const targetPlan: Plan = payment.type === '5000_monthly' ? 'monthly' : 'daily';
-      const bonusCredits = targetPlan === 'monthly' ? 200 : 25;
-      const expiry = new Date();
-      expiry.setDate(expiry.getDate() + (targetPlan === 'monthly' ? 30 : 1));
+      const planConfig = await getPlanByPaymentType(payment.type);
+      const bonusCredits = planConfig.credits;
+      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
+      const baseTime =
+        shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
+          ? new Date(shop.plan_expires_at)
+          : new Date();
+      baseTime.setDate(baseTime.getDate() + durationDays);
+      const expiryIso = baseTime.toISOString();
 
       const { error: shopErr } = await supabase
         .from('shops')
         .update({
           plan: targetPlan,
           credits: shop.credits + bonusCredits,
-          plan_expires_at: expiry.toISOString(),
+          plan_expires_at: expiryIso,
         })
         .eq('id', shop.id);
 
       if (shopErr) {
-        await supabase
+        const { error: fallbackShopErr } = await supabase
           .from('shops')
           .update({
             plan: targetPlan,
             credits: shop.credits + bonusCredits,
           })
           .eq('id', shop.id);
+        if (fallbackShopErr) {
+          return { ok: false, statusCode: 500, message: fallbackShopErr.message };
+        }
+        db.shopOverrides[shop.id] = {
+          ...(db.shopOverrides[shop.id] ?? {}),
+          plan_expires_at: expiryIso,
+        };
       }
     }
   }
@@ -604,6 +672,210 @@ export async function reviewAdminPayment(input: {
       review_note: cleanNote,
     },
   };
+}
+
+export async function createAdminPayment(input: {
+  shopId: string;
+  type: Payment['type'];
+  amount?: number;
+  momoRef: string;
+  status: 'pending' | 'paid';
+  note?: string;
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string; payment?: Payment }> {
+  const planConfig = await getPlanByPaymentType(input.type);
+  const amount =
+    typeof input.amount === 'number' && Number.isFinite(input.amount) && input.amount >= 0
+      ? Math.round(input.amount)
+      : planConfig.priceRwf;
+  const nowIso = new Date().toISOString();
+  const momoRef = input.momoRef.trim() || `MOMO-${Date.now()}`;
+  const cleanNote = input.note?.trim() || (input.status === 'paid' ? 'Recorded and approved by Super Admin' : null);
+
+  if (!supabase) {
+    const shop = db.shops.find((s) => s.id === input.shopId);
+    if (!shop) return { ok: false, statusCode: 404, message: 'Shop not found.' };
+
+    const payment: Payment = {
+      id: `payment-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      shop_id: shop.id,
+      amount,
+      type: input.type,
+      status: input.status,
+      momo_ref: momoRef,
+      created_at: nowIso,
+      reviewed_at: input.status === 'paid' ? nowIso : null,
+      reviewed_by: input.status === 'paid' ? input.adminEmail : null,
+      review_note: cleanNote,
+    };
+    db.payments.unshift(payment);
+
+    if (input.status === 'paid') {
+      const targetPlan: Plan = input.type === '5000_monthly' ? 'monthly' : 'daily';
+      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
+      const baseTime =
+        shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
+          ? new Date(shop.plan_expires_at)
+          : new Date();
+      baseTime.setDate(baseTime.getDate() + durationDays);
+      shop.plan = targetPlan;
+      shop.credits = (shop.credits ?? 0) + planConfig.credits;
+      shop.plan_expires_at = baseTime.toISOString();
+    }
+
+    await recordAdminAudit({
+      adminEmail: input.adminEmail,
+      action: 'payment_created',
+      targetType: 'payment',
+      targetId: payment.id,
+      details: { shop_id: shop.id, shop_name: shop.name, momo_ref: momoRef, amount, status: input.status },
+    });
+
+    return { ok: true, statusCode: 201, payment };
+  }
+
+  const { data: rawShop, error: shopFetchErr } = await supabase
+    .from('shops')
+    .select('*')
+    .eq('id', input.shopId)
+    .maybeSingle();
+  if (shopFetchErr) return { ok: false, statusCode: 500, message: shopFetchErr.message };
+  if (!rawShop) return { ok: false, statusCode: 404, message: 'Shop not found.' };
+
+  const fullRow: Record<string, unknown> = {
+    shop_id: input.shopId,
+    amount,
+    type: input.type,
+    status: input.status,
+    momo_ref: momoRef,
+  };
+  if (input.status === 'paid') {
+    fullRow.reviewed_at = nowIso;
+    fullRow.reviewed_by = input.adminEmail;
+    fullRow.review_note = cleanNote;
+  }
+
+  let inserted: Record<string, unknown> | null = null;
+  const { data: fullInserted, error: fullErr } = await supabase
+    .from('payments')
+    .insert(fullRow)
+    .select('*')
+    .single();
+
+  if (fullErr) {
+    const { data: basicInserted, error: basicErr } = await supabase
+      .from('payments')
+      .insert({
+        shop_id: input.shopId,
+        amount,
+        type: input.type,
+        status: input.status,
+        momo_ref: momoRef,
+      })
+      .select('*')
+      .single();
+    if (basicErr || !basicInserted) {
+      return { ok: false, statusCode: 500, message: basicErr?.message || 'Failed to record payment.' };
+    }
+    inserted = basicInserted as Record<string, unknown>;
+    if (input.status === 'paid') {
+      db.paymentOverrides[String(inserted.id)] = {
+        status: 'paid',
+        reviewed_at: nowIso,
+        reviewed_by: input.adminEmail,
+        review_note: cleanNote,
+      };
+    }
+  } else {
+    inserted = fullInserted as Record<string, unknown>;
+  }
+
+  const payment = normalizePayment(inserted);
+
+  if (input.status === 'paid') {
+    const shop = normalizeShop(rawShop as Record<string, unknown>);
+    const targetPlan: Plan = input.type === '5000_monthly' ? 'monthly' : 'daily';
+    const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
+    const baseTime =
+      shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
+        ? new Date(shop.plan_expires_at)
+        : new Date();
+    baseTime.setDate(baseTime.getDate() + durationDays);
+    const expiryIso = baseTime.toISOString();
+
+    const { error: shopErr } = await supabase
+      .from('shops')
+      .update({
+        plan: targetPlan,
+        credits: shop.credits + planConfig.credits,
+        plan_expires_at: expiryIso,
+      })
+      .eq('id', shop.id);
+    if (shopErr) {
+      await supabase
+        .from('shops')
+        .update({ plan: targetPlan, credits: shop.credits + planConfig.credits })
+        .eq('id', shop.id);
+      db.shopOverrides[shop.id] = { ...(db.shopOverrides[shop.id] ?? {}), plan_expires_at: expiryIso };
+    }
+  }
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'payment_created',
+    targetType: 'payment',
+    targetId: payment.id,
+    details: { shop_id: input.shopId, momo_ref: momoRef, amount, status: input.status },
+  });
+
+  return { ok: true, statusCode: 201, payment };
+}
+
+export async function deleteAdminPayment(input: {
+  paymentId: string;
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string }> {
+  if (!supabase) {
+    const idx = db.payments.findIndex((p) => p.id === input.paymentId);
+    if (idx < 0) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
+    const [removed] = db.payments.splice(idx, 1);
+    delete db.paymentOverrides[input.paymentId];
+    await recordAdminAudit({
+      adminEmail: input.adminEmail,
+      action: 'payment_deleted',
+      targetType: 'payment',
+      targetId: input.paymentId,
+      details: { shop_id: removed.shop_id, momo_ref: removed.momo_ref, amount: removed.amount },
+    });
+    return { ok: true, statusCode: 200 };
+  }
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('payments')
+    .select('*')
+    .eq('id', input.paymentId)
+    .maybeSingle();
+  if (fetchErr) return { ok: false, statusCode: 500, message: fetchErr.message };
+  if (!existing) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
+
+  const { error: delErr } = await supabase.from('payments').delete().eq('id', input.paymentId);
+  if (delErr) return { ok: false, statusCode: 500, message: delErr.message };
+  delete db.paymentOverrides[input.paymentId];
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'payment_deleted',
+    targetType: 'payment',
+    targetId: input.paymentId,
+    details: {
+      shop_id: existing.shop_id,
+      momo_ref: existing.momo_ref,
+      amount: existing.amount,
+      status: existing.status,
+    },
+  });
+
+  return { ok: true, statusCode: 200 };
 }
 
 export async function listAdminShops(filters: {
@@ -697,25 +969,202 @@ export async function getAdminShopDetail(shopId: string) {
       gmv_rwf: gmvRwf,
       profit_rwf: profitRwf,
     },
+    products: shopProducts.slice(0, 25),
     recentPayments: shopPayments.slice(0, 15),
     recentSales: shopSales.slice(0, 15),
   };
 }
 
+export async function createAdminShop(input: {
+  name: string;
+  phone: string;
+  village: string;
+  ownerName?: string;
+  plan?: Plan;
+  credits?: number;
+  status?: ShopStatus;
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string; shop?: Shop }> {
+  const phone = normalizePhone(input.phone);
+  if (!phone || phone.length < 9) {
+    return { ok: false, statusCode: 400, message: 'A valid shop phone number is required.' };
+  }
+  const name = input.name.trim();
+  const village = input.village.trim() || 'Kigali';
+  const plan: Plan = input.plan ?? 'free';
+  const planConfig = await getPlanByTier(plan);
+  const credits =
+    typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0
+      ? Math.round(input.credits)
+      : planConfig.credits;
+  const status: ShopStatus = input.status === 'suspended' ? 'suspended' : 'active';
+  const planExpiresAt =
+    plan === 'free'
+      ? null
+      : (() => {
+          const d = new Date();
+          d.setDate(d.getDate() + Math.max(1, planConfig.durationDays || (plan === 'monthly' ? 30 : 1)));
+          return d.toISOString();
+        })();
+
+  if (!supabase) {
+    if (db.shops.some((s) => s.phone === phone)) {
+      return { ok: false, statusCode: 409, message: `A shop with phone ${phone} already exists.` };
+    }
+    const shop: Shop = {
+      id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      phone,
+      name,
+      village,
+      created_at: new Date().toISOString(),
+      plan,
+      credits,
+      status,
+      plan_expires_at: planExpiresAt,
+      suspended_reason: status === 'suspended' ? 'Suspended on creation by Super Admin' : null,
+    };
+    db.shops.unshift(shop);
+    if (input.ownerName?.trim()) {
+      db.users.push({
+        id: `user-${Date.now()}`,
+        shop_id: shop.id,
+        phone,
+        role: 'owner',
+        name: input.ownerName.trim(),
+      });
+    }
+    await recordAdminAudit({
+      adminEmail: input.adminEmail,
+      action: 'shop_created',
+      targetType: 'shop',
+      targetId: shop.id,
+      details: { shop_name: shop.name, shop_phone: shop.phone, village, plan, credits, status },
+    });
+    return { ok: true, statusCode: 201, shop };
+  }
+
+  const { data: existing } = await supabase.from('shops').select('id').eq('phone', phone).maybeSingle();
+  if (existing) {
+    return { ok: false, statusCode: 409, message: `A shop with phone ${phone} already exists.` };
+  }
+
+  let createdRow: Record<string, unknown> | null = null;
+  const { data: fullCreated, error: fullErr } = await supabase
+    .from('shops')
+    .insert({
+      phone,
+      name,
+      village,
+      plan,
+      credits,
+      status,
+      plan_expires_at: planExpiresAt,
+      suspended_reason: status === 'suspended' ? 'Suspended on creation by Super Admin' : null,
+    })
+    .select('*')
+    .single();
+
+  if (fullErr) {
+    const { data: coreCreated, error: coreErr } = await supabase
+      .from('shops')
+      .insert({
+        phone,
+        name,
+        village,
+        plan,
+        credits,
+      })
+      .select('*')
+      .single();
+    if (coreErr || !coreCreated) {
+      return { ok: false, statusCode: 500, message: coreErr?.message || 'Failed to create shop.' };
+    }
+    createdRow = coreCreated as Record<string, unknown>;
+    if (status === 'suspended' || planExpiresAt) {
+      db.shopOverrides[String(createdRow.id)] = {
+        status,
+        plan_expires_at: planExpiresAt,
+        suspended_reason: status === 'suspended' ? 'Suspended on creation by Super Admin' : null,
+      };
+    }
+  } else {
+    createdRow = fullCreated as Record<string, unknown>;
+  }
+
+  const shop = normalizeShop(createdRow);
+  await supabase.from('users').insert({
+    shop_id: shop.id,
+    phone,
+    role: 'owner',
+    name: input.ownerName?.trim() || name,
+  });
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'shop_created',
+    targetType: 'shop',
+    targetId: shop.id,
+    details: { shop_name: shop.name, shop_phone: shop.phone, village, plan, credits, status },
+  });
+
+  return { ok: true, statusCode: 201, shop };
+}
+
 export async function updateAdminShop(input: {
   shopId: string;
+  name?: string;
+  phone?: string;
+  village?: string;
+  credits?: number;
   creditsDelta?: number;
   plan?: Plan;
   status?: ShopStatus;
   suspendedReason?: string | null;
   adminEmail: string;
 }): Promise<{ ok: boolean; statusCode: number; message?: string; shop?: Shop }> {
+  const normalizedPhone = input.phone !== undefined ? normalizePhone(input.phone) : undefined;
+  if (input.phone !== undefined && (!normalizedPhone || normalizedPhone.length < 9)) {
+    return { ok: false, statusCode: 400, message: 'A valid shop phone number is required.' };
+  }
+
   if (!supabase) {
     const shop = db.shops.find((s) => s.id === input.shopId);
     if (!shop) return { ok: false, statusCode: 404, message: 'Shop not found.' };
 
+    if (normalizedPhone && normalizedPhone !== shop.phone) {
+      if (db.shops.some((s) => s.id !== shop.id && s.phone === normalizedPhone)) {
+        return { ok: false, statusCode: 409, message: `Another shop already uses phone ${normalizedPhone}.` };
+      }
+    }
+
     const changes: Record<string, unknown> = {};
-    if (typeof input.creditsDelta === 'number' && input.creditsDelta !== 0) {
+    let profileChanged = false;
+    if (input.name !== undefined && input.name.trim() && input.name.trim() !== shop.name) {
+      changes.previousName = shop.name;
+      shop.name = input.name.trim();
+      changes.name = shop.name;
+      profileChanged = true;
+    }
+    if (normalizedPhone && normalizedPhone !== shop.phone) {
+      changes.previousPhone = shop.phone;
+      shop.phone = normalizedPhone;
+      changes.phone = normalizedPhone;
+      profileChanged = true;
+    }
+    if (input.village !== undefined && input.village.trim() && input.village.trim() !== shop.village) {
+      changes.previousVillage = shop.village;
+      shop.village = input.village.trim();
+      changes.village = shop.village;
+      profileChanged = true;
+    }
+    if (typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0) {
+      const nextCredits = Math.round(input.credits);
+      if (nextCredits !== shop.credits) {
+        changes.previousCredits = shop.credits;
+        shop.credits = nextCredits;
+        changes.newCredits = nextCredits;
+      }
+    } else if (typeof input.creditsDelta === 'number' && input.creditsDelta !== 0) {
       shop.credits = Math.max(0, (shop.credits ?? 0) + input.creditsDelta);
       changes.creditsDelta = input.creditsDelta;
       changes.newCredits = shop.credits;
@@ -727,8 +1176,9 @@ export async function updateAdminShop(input: {
       if (input.plan === 'free') {
         shop.plan_expires_at = null;
       } else {
+        const planConfig = await getPlanByTier(input.plan);
         const exp = new Date();
-        exp.setDate(exp.getDate() + (input.plan === 'monthly' ? 30 : 1));
+        exp.setDate(exp.getDate() + Math.max(1, planConfig.durationDays || (input.plan === 'monthly' ? 30 : 1)));
         shop.plan_expires_at = exp.toISOString();
       }
     }
@@ -746,6 +1196,8 @@ export async function updateAdminShop(input: {
           ? 'shop_suspended'
           : input.status === 'active'
           ? 'shop_reactivated'
+          : profileChanged
+          ? 'shop_profile_updated'
           : input.plan
           ? 'shop_plan_updated'
           : 'shop_credits_adjusted',
@@ -767,10 +1219,49 @@ export async function updateAdminShop(input: {
   if (!rawShop) return { ok: false, statusCode: 404, message: 'Shop not found.' };
 
   const current = normalizeShop(rawShop as Record<string, unknown>);
+  if (normalizedPhone && normalizedPhone !== current.phone) {
+    const { data: duplicate } = await supabase
+      .from('shops')
+      .select('id')
+      .eq('phone', normalizedPhone)
+      .neq('id', current.id)
+      .maybeSingle();
+    if (duplicate) {
+      return { ok: false, statusCode: 409, message: `Another shop already uses phone ${normalizedPhone}.` };
+    }
+  }
+
   const patch: Record<string, unknown> = {};
   const changes: Record<string, unknown> = {};
+  let profileChanged = false;
 
-  if (typeof input.creditsDelta === 'number' && input.creditsDelta !== 0) {
+  if (input.name !== undefined && input.name.trim() && input.name.trim() !== current.name) {
+    patch.name = input.name.trim();
+    changes.previousName = current.name;
+    changes.name = patch.name;
+    profileChanged = true;
+  }
+  if (normalizedPhone && normalizedPhone !== current.phone) {
+    patch.phone = normalizedPhone;
+    changes.previousPhone = current.phone;
+    changes.phone = normalizedPhone;
+    profileChanged = true;
+  }
+  if (input.village !== undefined && input.village.trim() && input.village.trim() !== current.village) {
+    patch.village = input.village.trim();
+    changes.previousVillage = current.village;
+    changes.village = patch.village;
+    profileChanged = true;
+  }
+
+  if (typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0) {
+    const nextCredits = Math.round(input.credits);
+    if (nextCredits !== current.credits) {
+      patch.credits = nextCredits;
+      changes.previousCredits = current.credits;
+      changes.newCredits = nextCredits;
+    }
+  } else if (typeof input.creditsDelta === 'number' && input.creditsDelta !== 0) {
     const nextCredits = Math.max(0, current.credits + input.creditsDelta);
     patch.credits = nextCredits;
     changes.creditsDelta = input.creditsDelta;
@@ -784,8 +1275,9 @@ export async function updateAdminShop(input: {
     if (input.plan === 'free') {
       patch.plan_expires_at = null;
     } else {
+      const planConfig = await getPlanByTier(input.plan);
       const exp = new Date();
-      exp.setDate(exp.getDate() + (input.plan === 'monthly' ? 30 : 1));
+      exp.setDate(exp.getDate() + Math.max(1, planConfig.durationDays || (input.plan === 'monthly' ? 30 : 1)));
       patch.plan_expires_at = exp.toISOString();
     }
   }
@@ -802,6 +1294,7 @@ export async function updateAdminShop(input: {
     return { ok: true, statusCode: 200, shop: current };
   }
 
+  let updatedRow: Record<string, unknown> | null = null;
   const { data: updated, error: updateError } = await supabase
     .from('shops')
     .update(patch)
@@ -810,9 +1303,46 @@ export async function updateAdminShop(input: {
     .single();
 
   if (updateError) {
-    return { ok: false, statusCode: 500, message: updateError.message };
+    // Fallback if shops migration columns (status, plan_expires_at, suspended_reason) are pending.
+    const corePatch: Record<string, unknown> = {};
+    if (patch.name !== undefined) corePatch.name = patch.name;
+    if (patch.phone !== undefined) corePatch.phone = patch.phone;
+    if (patch.village !== undefined) corePatch.village = patch.village;
+    if (patch.credits !== undefined) corePatch.credits = patch.credits;
+    if (patch.plan !== undefined) corePatch.plan = patch.plan;
+
+    if (Object.keys(corePatch).length > 0) {
+      const { data: coreUpdated, error: coreErr } = await supabase
+        .from('shops')
+        .update(corePatch)
+        .eq('id', current.id)
+        .select('*')
+        .single();
+      if (coreErr) {
+        return { ok: false, statusCode: 500, message: coreErr.message };
+      }
+      updatedRow = coreUpdated as Record<string, unknown>;
+    } else {
+      updatedRow = rawShop as Record<string, unknown>;
+    }
+
+    const nextOverride = { ...(db.shopOverrides[current.id] ?? {}) };
+    if (patch.status !== undefined) nextOverride.status = patch.status as ShopStatus;
+    if (patch.suspended_reason !== undefined) {
+      nextOverride.suspended_reason = patch.suspended_reason ? String(patch.suspended_reason) : null;
+    }
+    if (patch.plan_expires_at !== undefined) {
+      nextOverride.plan_expires_at = patch.plan_expires_at ? String(patch.plan_expires_at) : null;
+    }
+    db.shopOverrides[current.id] = nextOverride;
+  } else {
+    updatedRow = updated as Record<string, unknown>;
+    if (patch.status !== undefined || patch.plan_expires_at !== undefined) {
+      delete db.shopOverrides[current.id];
+    }
   }
 
+  const nextShop = normalizeShop(updatedRow);
   await recordAdminAudit({
     adminEmail: input.adminEmail,
     action:
@@ -820,19 +1350,78 @@ export async function updateAdminShop(input: {
         ? 'shop_suspended'
         : input.status === 'active'
         ? 'shop_reactivated'
+        : profileChanged
+        ? 'shop_profile_updated'
         : input.plan
         ? 'shop_plan_updated'
         : 'shop_credits_adjusted',
     targetType: 'shop',
     targetId: current.id,
-    details: { shop_name: current.name, shop_phone: current.phone, ...changes },
+    details: { shop_name: nextShop.name, shop_phone: nextShop.phone, ...changes },
   });
 
   return {
     ok: true,
     statusCode: 200,
-    shop: normalizeShop(updated as Record<string, unknown>),
+    shop: nextShop,
   };
+}
+
+export async function deleteAdminShop(input: {
+  shopId: string;
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string }> {
+  if (!supabase) {
+    const idx = db.shops.findIndex((s) => s.id === input.shopId);
+    if (idx < 0) return { ok: false, statusCode: 404, message: 'Shop not found.' };
+    const [removed] = db.shops.splice(idx, 1);
+    db.products = db.products.filter((p) => p.shop_id !== input.shopId);
+    db.sales = db.sales.filter((s) => s.shop_id !== input.shopId);
+    db.payments = db.payments.filter((p) => p.shop_id !== input.shopId);
+    db.users = db.users.filter((u) => u.shop_id !== input.shopId);
+    db.dailyReports = db.dailyReports.filter((r) => r.shop_id !== input.shopId);
+    delete db.shopOverrides[input.shopId];
+
+    await recordAdminAudit({
+      adminEmail: input.adminEmail,
+      action: 'shop_deleted',
+      targetType: 'shop',
+      targetId: input.shopId,
+      details: { shop_name: removed.name, shop_phone: removed.phone },
+    });
+    return { ok: true, statusCode: 200 };
+  }
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('shops')
+    .select('*')
+    .eq('id', input.shopId)
+    .maybeSingle();
+  if (fetchErr) return { ok: false, statusCode: 500, message: fetchErr.message };
+  if (!existing) return { ok: false, statusCode: 404, message: 'Shop not found.' };
+
+  // Delete dependent rows explicitly in safe order so non-cascading FKs (like sales.product_id) never block deletion.
+  await supabase.from('sales').delete().eq('shop_id', input.shopId);
+  await supabase.from('products').delete().eq('shop_id', input.shopId);
+  await supabase.from('payments').delete().eq('shop_id', input.shopId);
+  await supabase.from('users').delete().eq('shop_id', input.shopId);
+  await supabase.from('daily_reports').delete().eq('shop_id', input.shopId);
+
+  const { error: delErr } = await supabase.from('shops').delete().eq('id', input.shopId);
+  if (delErr) {
+    return { ok: false, statusCode: 500, message: delErr.message };
+  }
+  delete db.shopOverrides[input.shopId];
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'shop_deleted',
+    targetType: 'shop',
+    targetId: input.shopId,
+    details: { shop_name: existing.name, shop_phone: existing.phone },
+  });
+
+  return { ok: true, statusCode: 200 };
 }
 
 export async function getAdminTelemetryAndHealth(range: AnalyticsRange = '30d') {
@@ -842,6 +1431,7 @@ export async function getAdminTelemetryAndHealth(range: AnalyticsRange = '30d') 
   let databaseHealth: {
     status: 'healthy' | 'degraded' | 'unconfigured';
     latencyMs: number | null;
+    migrationApplied: boolean;
     detail: string;
   };
 
@@ -849,20 +1439,34 @@ export async function getAdminTelemetryAndHealth(range: AnalyticsRange = '30d') 
     databaseHealth = {
       status: 'unconfigured',
       latencyMs: null,
+      migrationApplied: false,
       detail: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not configured; using server runtime store.',
     };
   } else {
     const start = Date.now();
     try {
-      const { error } = await supabase.from('shops').select('id', { count: 'exact', head: true });
+      const [{ error }, auditProbe, shopColsProbe] = await Promise.all([
+        supabase.from('shops').select('id', { count: 'exact', head: true }),
+        supabase.from('admin_audit_logs').select('id').limit(1),
+        supabase.from('shops').select('id, status').limit(1),
+      ]);
       const latencyMs = Date.now() - start;
+      const migrationApplied = !auditProbe.error && !shopColsProbe.error;
       databaseHealth = error
-        ? { status: 'degraded', latencyMs, detail: error.message }
-        : { status: 'healthy', latencyMs, detail: 'Supabase PostgreSQL responding normally.' };
+        ? { status: 'degraded', latencyMs, migrationApplied, detail: error.message }
+        : {
+            status: 'healthy',
+            latencyMs,
+            migrationApplied,
+            detail: migrationApplied
+              ? 'Supabase PostgreSQL responding normally (Super Admin schema active).'
+              : 'Supabase connected. Run server/supabase/migrations/20261127_super_admin.sql for full persistent telemetry & audit storage.',
+          };
     } catch (err) {
       databaseHealth = {
         status: 'degraded',
         latencyMs: Date.now() - start,
+        migrationApplied: false,
         detail: err instanceof Error ? err.message : 'Database probe failed.',
       };
     }

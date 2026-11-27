@@ -19,14 +19,20 @@ export default function AdminReports() {
   const [range, setRange] = useState('30d');
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState(null);
+  const [error, setError] = useState('');
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const { res, data } = await adminFetch(`/api/admin/analytics?range=${range}`);
       if (res.ok && data?.ok) {
         setAnalytics(data);
+      } else if (res.status !== 401) {
+        setError(data?.message || 'Unable to load performance analytics.');
       }
+    } catch {
+      setError('Network error while loading performance analytics.');
     } finally {
       setLoading(false);
     }
@@ -124,6 +130,12 @@ export default function AdminReports() {
       </div>
 
       {/* KPI Strip */}
+      {error && (
+        <div role="alert" className="p-3.5 rounded-2xl border bg-red-500/10 border-red-500/40 text-red-500 text-xs sm:text-sm font-medium">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className={`p-5 rounded-2xl border ${surfaceClass}`}>
           <p className={`text-xs ${mutedText}`}>Platform GMV ({range.toUpperCase()})</p>
@@ -222,6 +234,23 @@ export default function AdminReports() {
             </ResponsiveContainer>
           </div>
         </div>
+      </div>
+
+      {/* Tier Distribution Breakdown */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {(analytics?.planDistribution ?? []).map((tier) => (
+          <div key={tier.tier} className={`p-5 rounded-2xl border flex items-center justify-between gap-4 ${surfaceClass}`}>
+            <div>
+              <p className={`text-xs font-semibold ${mutedText}`}>{tier.label}</p>
+              <p className={`text-xs font-mono tabular-nums mt-1 ${mutedText}`}>
+                {tier.revenueRwf.toLocaleString()} RWF total collected
+              </p>
+            </div>
+            <span className={`text-2xl font-extrabold font-mono tabular-nums ${dark ? 'text-white' : 'text-slate-900'}`}>
+              {loading ? '—' : tier.count}
+            </span>
+          </div>
+        ))}
       </div>
 
       {/* Market Villages & Top Shops */}

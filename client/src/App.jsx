@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AppProvider } from './context/AppContext';
+import { AppProvider } from './context/AppContext.jsx';
 import DashboardLayout from './components/layout/DashboardLayout';
 import AdminLayout from './components/admin/AdminLayout';
 

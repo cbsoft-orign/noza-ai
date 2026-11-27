@@ -9,13 +9,32 @@ export default function Billing() {
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const [selectedPlan, setSelectedPlan] = useState('200_daily');
-  const [phone, setPhone] = useState(shop.phone || '250788000001');
+  const [phone, setPhone] = useState(shop.phone || '');
   const [momoRef, setMomoRef] = useState(() => `MOMO-${Math.floor(100000 + Math.random() * 900000)}`);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [processing, setProcessing] = useState(false);
   const [payments, setPayments] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [plans, setPlans] = useState([]);
+
+  useEffect(() => {
+    if (shop.phone) {
+      setPhone((prev) => prev || shop.phone);
+    }
+  }, [shop.phone]);
+
+  const loadPlans = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl('/api/plans'));
+      const data = await res.json();
+      if (res.ok && data.ok && Array.isArray(data.plans)) {
+        setPlans(data.plans);
+      }
+    } catch {
+      // Fallback to translated static defaults if offline
+    }
+  }, []);
 
   const loadPayments = useCallback(async () => {
     try {
@@ -32,18 +51,47 @@ export default function Billing() {
   }, []);
 
   useEffect(() => {
+    loadPlans();
     loadPayments();
-  }, [loadPayments]);
+  }, [loadPlans, loadPayments]);
+
+  const hasPendingPayments = payments.some((p) => p.status === 'pending');
+
+  useEffect(() => {
+    const syncBillingStatus = () => {
+      if (document.visibilityState === 'hidden') return;
+      loadPayments();
+      refreshShopData().catch(() => {});
+    };
+
+    window.addEventListener('focus', syncBillingStatus);
+    document.addEventListener('visibilitychange', syncBillingStatus);
+    const intervalId = hasPendingPayments ? window.setInterval(syncBillingStatus, 10_000) : null;
+
+    return () => {
+      window.removeEventListener('focus', syncBillingStatus);
+      document.removeEventListener('visibilitychange', syncBillingStatus);
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, [hasPendingPayments, loadPayments, refreshShopData]);
 
   const handleGenerateRef = () => {
     setMomoRef(`MOMO-${Math.floor(100000 + Math.random() * 900000)}`);
   };
 
+  const freeCfg = plans.find((p) => p.id === 'free');
+  const dailyCfg = plans.find((p) => p.id === 'daily');
+  const monthlyCfg = plans.find((p) => p.id === 'monthly');
+  const dailyPrice = dailyCfg?.priceRwf ?? 200;
+  const monthlyPrice = monthlyCfg?.priceRwf ?? 5000;
+  const dailyActive = dailyCfg ? dailyCfg.active !== false : true;
+  const monthlyActive = monthlyCfg ? monthlyCfg.active !== false : true;
+
   const handlePayment = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setProcessing(true);
-    const amount = selectedPlan === '5000_monthly' ? 5000 : 200;
+    const amount = selectedPlan === '5000_monthly' ? monthlyPrice : dailyPrice;
     try {
       const res = await fetch(apiUrl('/api/payments'), {
         method: 'POST',
@@ -132,15 +180,15 @@ export default function Billing() {
               )}
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
-              {t.billing.freePlan}
+              {freeCfg?.name || t.billing.freePlan}
             </h3>
             <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-              {t.billing.freeDesc}
+              {freeCfg?.description || t.billing.freeDesc}
             </p>
             <ul className={`space-y-2 mt-5 text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.freeFeat1}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.freeFeat2}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.freeFeat3}</li>
+              {(freeCfg?.features?.length ? freeCfg.features : [t.billing.freeFeat1, t.billing.freeFeat2, t.billing.freeFeat3]).map((feat) => (
+                <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
+              ))}
             </ul>
           </div>
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-[#202829]">
@@ -152,8 +200,10 @@ export default function Billing() {
 
         {/* Daily MoMo Plan */}
         <div
-          onClick={() => setSelectedPlan('200_daily')}
-          className={`p-5 sm:p-6 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between shadow-sm relative ${
+          onClick={() => dailyActive && setSelectedPlan('200_daily')}
+          className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
+            !dailyActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+          } ${
             selectedPlan === '200_daily'
               ? 'border-[#08D9C0] ring-2 ring-[#08D9C0] shadow-lg shadow-[#08D9C0]/15'
               : dark
@@ -164,33 +214,41 @@ export default function Billing() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-[#08D9C0]">
-                {t.billing.popularDaily}
+                {dailyCfg?.name || t.billing.popularDaily}
               </span>
-              {selectedPlan === '200_daily' && (
-                <div className="w-5 h-5 rounded-full bg-[#08D9C0] text-black flex items-center justify-center">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {shop.plan === 'daily' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#08D9C0]/20 text-[#08D9C0]">
+                    {t.billing.currentActive}
+                  </span>
+                )}
+                {selectedPlan === '200_daily' && (
+                  <div className="w-5 h-5 rounded-full bg-[#08D9C0] text-black flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </div>
+                )}
+              </div>
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
-              200 RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{t.billing.perDay}</span>
+              {dailyPrice.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{dailyCfg?.durationDays ? `/ ${dailyCfg.durationDays}d` : t.billing.perDay}</span>
             </h3>
             <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-              {t.billing.dailyDesc}
+              {dailyCfg?.description || t.billing.dailyDesc}
             </p>
             <ul className={`space-y-2 mt-5 text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.dailyFeat1}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.dailyFeat2}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.dailyFeat3}</li>
+              {(dailyCfg?.features?.length ? dailyCfg.features : [t.billing.dailyFeat1, t.billing.dailyFeat2, t.billing.dailyFeat3]).map((feat) => (
+                <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
+              ))}
             </ul>
           </div>
           <button
             type="button"
+            disabled={!dailyActive}
             onClick={(e) => {
               e.stopPropagation();
-              setSelectedPlan('200_daily');
+              if (dailyActive) setSelectedPlan('200_daily');
             }}
-            className={`w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-all mt-6 active:scale-95 ${
+            className={`w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-all mt-6 active:scale-95 disabled:opacity-50 ${
               selectedPlan === '200_daily'
                 ? 'bg-[#08D9C0] text-black shadow-md shadow-[#08D9C0]/20'
                 : dark
@@ -198,14 +256,16 @@ export default function Billing() {
                 : 'bg-slate-100 border border-slate-200 text-slate-800 hover:border-[#087E73]'
             }`}
           >
-            {t.billing.selectDaily}
+            {dailyActive ? t.billing.selectDaily : 'Unavailable'}
           </button>
         </div>
 
         {/* Monthly MoMo Plan */}
         <div
-          onClick={() => setSelectedPlan('5000_monthly')}
-          className={`p-5 sm:p-6 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between shadow-sm relative ${
+          onClick={() => monthlyActive && setSelectedPlan('5000_monthly')}
+          className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
+            !monthlyActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+          } ${
             selectedPlan === '5000_monthly'
               ? 'border-[#08D9C0] ring-2 ring-[#08D9C0] shadow-lg shadow-[#08D9C0]/15'
               : dark
@@ -216,33 +276,41 @@ export default function Billing() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                {t.billing.bestValue}
+                {monthlyCfg?.name || t.billing.bestValue}
               </span>
-              {selectedPlan === '5000_monthly' && (
-                <div className="w-5 h-5 rounded-full bg-[#08D9C0] text-black flex items-center justify-center">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {shop.plan === 'monthly' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#08D9C0]/20 text-[#08D9C0]">
+                    {t.billing.currentActive}
+                  </span>
+                )}
+                {selectedPlan === '5000_monthly' && (
+                  <div className="w-5 h-5 rounded-full bg-[#08D9C0] text-black flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </div>
+                )}
+              </div>
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
-              5,000 RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{t.billing.perMonth}</span>
+              {monthlyPrice.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{monthlyCfg?.durationDays ? `/ ${monthlyCfg.durationDays}d` : t.billing.perMonth}</span>
             </h3>
             <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-              {t.billing.monthlyDesc}
+              {monthlyCfg?.description || t.billing.monthlyDesc}
             </p>
             <ul className={`space-y-2 mt-5 text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.monthlyFeat1}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.monthlyFeat2}</li>
-              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {t.billing.monthlyFeat3}</li>
+              {(monthlyCfg?.features?.length ? monthlyCfg.features : [t.billing.monthlyFeat1, t.billing.monthlyFeat2, t.billing.monthlyFeat3]).map((feat) => (
+                <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
+              ))}
             </ul>
           </div>
           <button
             type="button"
+            disabled={!monthlyActive}
             onClick={(e) => {
               e.stopPropagation();
-              setSelectedPlan('5000_monthly');
+              if (monthlyActive) setSelectedPlan('5000_monthly');
             }}
-            className={`w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-all mt-6 active:scale-95 ${
+            className={`w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-all mt-6 active:scale-95 disabled:opacity-50 ${
               selectedPlan === '5000_monthly'
                 ? 'bg-[#08D9C0] text-black shadow-md shadow-[#08D9C0]/20'
                 : dark
@@ -250,7 +318,7 @@ export default function Billing() {
                 : 'bg-slate-100 border border-slate-200 text-slate-800 hover:border-[#087E73]'
             }`}
           >
-            {t.billing.selectMonthly}
+            {monthlyActive ? t.billing.selectMonthly : 'Unavailable'}
           </button>
         </div>
       </div>
@@ -270,7 +338,10 @@ export default function Billing() {
               {t.billing.payTitle}
             </h3>
             <p className={`text-xs ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
-              {t.billing.selectedPrefix} {selectedPlan === '5000_monthly' ? t.billing.selectedMonthly : t.billing.selectedDaily}
+              {t.billing.selectedPrefix}{' '}
+              {selectedPlan === '5000_monthly'
+                ? `${monthlyPrice.toLocaleString()} RWF ${monthlyCfg?.name || 'Monthly Plan'}`
+                : `${dailyPrice.toLocaleString()} RWF ${dailyCfg?.name || 'Daily Plan'}`}
             </p>
           </div>
         </div>

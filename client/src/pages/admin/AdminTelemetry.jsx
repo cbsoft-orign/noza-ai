@@ -42,14 +42,20 @@ export default function AdminTelemetry() {
   const [range, setRange] = useState('30d');
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
   const loadTelemetry = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const { res, data: payload } = await adminFetch(`/api/admin/telemetry?range=${range}`);
       if (res.ok && payload?.ok) {
         setData(payload);
+      } else if (res.status !== 401) {
+        setError(payload?.message || 'Unable to load telemetry and health.');
       }
+    } catch {
+      setError('Network error while loading telemetry and health.');
     } finally {
       setLoading(false);
     }
@@ -113,6 +119,18 @@ export default function AdminTelemetry() {
       </div>
 
       {/* Live Service Probes */}
+      {error && (
+        <div role="alert" className="p-3.5 rounded-2xl border bg-red-500/10 border-red-500/40 text-red-500 text-xs sm:text-sm font-medium">
+          {error}
+        </div>
+      )}
+
+      {services?.database?.status === 'healthy' && services?.database?.migrationApplied === false && (
+        <div className="p-3.5 rounded-2xl border bg-amber-500/10 border-amber-500/40 text-amber-500 text-xs font-medium">
+          Super Admin SQL migration has not been applied to Supabase yet. Run <code className="font-mono">server/supabase/migrations/20261127_super_admin.sql</code> in Supabase SQL Editor for persistent audit logs, usage telemetry, and shop suspension columns.
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className={`p-4 rounded-2xl border ${surfaceClass}`}>
           <div className="flex items-center justify-between gap-2">
@@ -164,6 +182,7 @@ export default function AdminTelemetry() {
               { label: 'Voice Transcription (Whisper)', stats: channels?.voiceTranscribe },
               { label: 'Voice Intent Execution', stats: channels?.voiceCommand },
               { label: 'WhatsApp Webhook', stats: channels?.whatsapp },
+              { label: 'Backend API Errors', stats: channels?.apiErrors },
             ].map((row) => (
               <div key={row.label} className="py-3.5 space-y-1">
                 <div className="flex items-center justify-between text-xs sm:text-sm">

@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
-import { normalizePhone } from '@/lib/store';
+import { db, normalizePhone } from '@/lib/store';
+import { getPlanByTier } from '@/lib/plans';
 import { supabase } from '@/lib/supabase';
-import { readShopSession, createShopSession, shopSessionCookie } from '@/lib/shop-session';
+import {
+  readShopSession,
+  createShopSession,
+  shopSessionCookie,
+  getEffectiveShopStatus,
+  suspendedShopResponse,
+} from '@/lib/shop-session';
 import type { NextRequest } from 'next/server';
 
 export async function GET(request: NextRequest) {
@@ -18,6 +25,11 @@ export async function GET(request: NextRequest) {
   if (shop.id !== auth.shopId || shop.phone !== auth.phone) {
     return NextResponse.json({ ok: false, message: 'Session does not belong to this shop.' }, { status: 403 });
   }
+  if (getEffectiveShopStatus(shop) === 'suspended') {
+    return suspendedShopResponse(shop);
+  }
+  const override = db.shopOverrides?.[shop.id];
+  const effectiveShop = override ? { ...shop, ...override } : shop;
 
   const [{ data: products = [] }, { data: sales = [] }] = await Promise.all([
     supabase.from('products').select('*').eq('shop_id', shop.id).order('name'),
@@ -40,7 +52,7 @@ export async function GET(request: NextRequest) {
   }));
   const { data: user } = await supabase.from('users').select('*').eq('shop_id', shop.id).eq('phone', phone).maybeSingle();
 
-  return NextResponse.json({ ok: true, shop, user: user ?? null, products: mappedProducts, sales: mappedSales });
+  return NextResponse.json({ ok: true, shop: effectiveShop, user: user ?? null, products: mappedProducts, sales: mappedSales });
 }
 
 export async function POST(request: Request) {
@@ -52,6 +64,9 @@ export async function POST(request: Request) {
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
     const { data: existing } = await supabase.from('shops').select('*').eq('phone', phone).maybeSingle();
     if (existing) {
+      if (getEffectiveShopStatus(existing) === 'suspended') {
+        return suspendedShopResponse(existing);
+      }
       const response = NextResponse.json({
         ok: true,
         shop: existing,
@@ -61,12 +76,13 @@ export async function POST(request: Request) {
       return response;
     }
 
+    const freePlan = await getPlanByTier('free');
     const { data: shop, error } = await supabase.from('shops').insert({
       phone,
       name: String(body.name ?? 'New Shop'),
       village: String(body.village ?? 'Nyabugogo'),
       plan: 'free',
-      credits: 20,
+      credits: freePlan.credits,
     }).select('*').single();
     if (error || !shop) return NextResponse.json({ ok: false, message: error?.message ?? 'Could not create shop' }, { status: 500 });
 

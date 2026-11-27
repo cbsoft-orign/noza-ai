@@ -28,7 +28,19 @@ export default function AdminLayout() {
 
   const [checking, setChecking] = useState(true);
   const [admin, setAdmin] = useState(null);
+  const [pendingCount, setPendingCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const refreshPendingCount = async () => {
+    try {
+      const { res, data } = await adminFetch('/api/admin/payments?status=pending');
+      if (res.ok && data?.ok) {
+        setPendingCount(data.counts?.pending ?? (data.items?.length || 0));
+      }
+    } catch {
+      // Non-blocking badge refresh
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -40,6 +52,7 @@ export default function AdminLayout() {
           return;
         }
         setAdmin(data.admin);
+        refreshPendingCount();
       })
       .catch(() => {
         if (active) navigate('/admin/login', { replace: true });
@@ -49,6 +62,22 @@ export default function AdminLayout() {
       });
     return () => {
       active = false;
+    };
+  }, [navigate]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setAdmin(null);
+      navigate('/admin/login', { replace: true });
+    };
+    const onPaymentsUpdated = () => {
+      refreshPendingCount();
+    };
+    window.addEventListener('noza:admin-unauthorized', onUnauthorized);
+    window.addEventListener('noza:admin-payments-updated', onPaymentsUpdated);
+    return () => {
+      window.removeEventListener('noza:admin-unauthorized', onUnauthorized);
+      window.removeEventListener('noza:admin-payments-updated', onPaymentsUpdated);
     };
   }, [navigate]);
 
@@ -130,7 +159,12 @@ export default function AdminLayout() {
               }
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.to === '/admin/payments' && pendingCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-500">
+                  {pendingCount}
+                </span>
+              )}
             </NavLink>
           );
         })}

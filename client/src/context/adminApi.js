@@ -22,6 +22,10 @@ export async function adminFetch(path, options = {}) {
     data = null;
   }
 
+  if (res.status === 401 && !path.startsWith('/api/admin/auth/') && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('noza:admin-unauthorized'));
+  }
+
   return { res, data };
 }
 

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { readShopSession } from '@/lib/shop-session';
+import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
 import { supabase } from '@/lib/supabase';
 import { recordUsageEvent } from '@/lib/telemetry';
 
@@ -250,6 +250,10 @@ async function groqRequest(path: string, body: FormData | string, contentType?: 
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   const session = readShopSession(request);
+  if (session) {
+    const activeCheck = await ensureActiveShop(session.shopId);
+    if (!activeCheck.ok) return activeCheck.response;
+  }
   const response = await handleTranscribePost(request);
   const status = response.ok ? 'success' : 'error';
   await recordUsageEvent({

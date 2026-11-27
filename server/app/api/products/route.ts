@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
-import { addProduct, db, getProductsByShop, isFreePlanExceeded } from '@/lib/store';
 import { PRODUCT_UNITS, isDiscreteProductUnit, suggestProductUnit } from '@/lib/product-units';
+import { getPlanByTier } from '@/lib/plans';
 import { supabase } from '@/lib/supabase';
-import { readShopSession } from '@/lib/shop-session';
+import {
+  ensureActiveShop,
+  getEffectiveShopStatus,
+  readShopSession,
+  suspendedShopResponse,
+} from '@/lib/shop-session';
+import { recordUsageEvent } from '@/lib/telemetry';
 import type { NextRequest } from 'next/server';
 
 export async function GET(request: NextRequest) {
@@ -13,14 +19,16 @@ export async function GET(request: NextRequest) {
   if (!shopId) return NextResponse.json({ ok: false, message: 'shop_id required' }, { status: 400 });
   if (shopId !== auth.shopId) return NextResponse.json({ ok: false, message: 'Forbidden' }, { status: 403 });
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+  const activeCheck = await ensureActiveShop(shopId);
+  if (!activeCheck.ok) return activeCheck.response;
   const { data, error } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name');
   if (error) return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, items: data ?? [] });
 }
 
 export async function POST(request: NextRequest) {
+  const auth = readShopSession(request);
   try {
-    const auth = readShopSession(request);
     if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
     const body = await request.json();
     const shopId = String(body.shop_id ?? '');
@@ -29,9 +37,16 @@ export async function POST(request: NextRequest) {
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
     const { data: shop } = await supabase.from('shops').select('*').eq('id', shopId).maybeSingle();
     if (!shop) return NextResponse.json({ ok: false, message: 'Shop not found' }, { status: 404 });
+    if (getEffectiveShopStatus(shop) === 'suspended') return suspendedShopResponse(shop);
     const { count } = await supabase.from('products').select('*', { count: 'exact', head: true }).eq('shop_id', shopId);
-    if (shop.plan === 'free' && (count ?? 0) >= 10) {
-      return NextResponse.json({ ok: false, message: 'Free plan limit reached (10 products)' }, { status: 409 });
+    if (shop.plan === 'free') {
+      const freePlan = await getPlanByTier('free');
+      if (freePlan.productLimit !== null && (count ?? 0) >= freePlan.productLimit) {
+        return NextResponse.json(
+          { ok: false, message: `Free plan limit reached (${freePlan.productLimit} products)` },
+          { status: 409 }
+        );
+      }
     }
 
     if (!String(body.name ?? '').trim()) {
@@ -77,15 +92,23 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
   } catch (error) {
     console.error('Product route failed', error);
+    await recordUsageEvent({
+      shopId: auth?.shopId ?? null,
+      channel: 'api',
+      status: 'error',
+      detail: 'products_post_failed',
+    });
     return NextResponse.json({ ok: false, error: 'Product request failed' }, { status: 500 });
   }
 }
 
 export async function PATCH(request: NextRequest) {
+  const auth = readShopSession(request);
   try {
-    const auth = readShopSession(request);
     if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+    const activeCheck = await ensureActiveShop(auth.shopId);
+    if (!activeCheck.ok) return activeCheck.response;
 
     const body = await request.json();
     const productId = String(body.product_id ?? '');

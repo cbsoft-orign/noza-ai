@@ -2,6 +2,21 @@ import type { ProductUnit } from '@/lib/product-units';
 
 export type Plan = 'free' | 'daily' | 'monthly';
 
+export type PlanTierId = Plan;
+
+export type PaymentPlanConfig = {
+  id: PlanTierId;
+  paymentType: '200_daily' | '5000_monthly' | null;
+  name: string;
+  description: string;
+  priceRwf: number;
+  credits: number;
+  durationDays: number;
+  productLimit: number | null;
+  active: boolean;
+  features: string[];
+};
+
 export type ShopStatus = 'active' | 'suspended';
 
 export type Shop = {
@@ -101,6 +116,19 @@ export type AdminCredentialRecord = {
   createdAt: string;
 };
 
+export type ShopRuntimeOverride = {
+  status?: ShopStatus;
+  plan_expires_at?: string | null;
+  suspended_reason?: string | null;
+};
+
+export type PaymentRuntimeOverride = {
+  status?: Payment['status'];
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  review_note?: string | null;
+};
+
 type RuntimeDb = {
   shops: Shop[];
   products: Product[];
@@ -111,6 +139,9 @@ type RuntimeDb = {
   usageEvents: UsageEvent[];
   adminAuditLogs: AdminAuditLog[];
   adminCredential: AdminCredentialRecord | null;
+  shopOverrides: Record<string, ShopRuntimeOverride>;
+  paymentOverrides: Record<string, PaymentRuntimeOverride>;
+  paymentPlans: PaymentPlanConfig[];
 };
 
 const globalForDb = globalThis as typeof globalThis & { __nozaRuntimeDb?: RuntimeDb };
@@ -127,7 +158,14 @@ export const db: RuntimeDb =
     usageEvents: [],
     adminAuditLogs: [],
     adminCredential: null,
+    shopOverrides: {},
+    paymentOverrides: {},
+    paymentPlans: [],
   });
+
+if (!db.shopOverrides) db.shopOverrides = {};
+if (!db.paymentOverrides) db.paymentOverrides = {};
+if (!db.paymentPlans) db.paymentPlans = [];
 
 
 export function getShopByPhone(phone: string) {

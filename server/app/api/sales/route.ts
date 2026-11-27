@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import { addSaleEntry, db, getProductById, updateProductQuantity } from '@/lib/store';
 import { isDiscreteProductUnit } from '@/lib/product-units';
 import { supabase } from '@/lib/supabase';
-import { readShopSession } from '@/lib/shop-session';
+import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { recordUsageEvent } from '@/lib/telemetry';
 import type { NextRequest } from 'next/server';
 
 export async function GET(request: NextRequest) {
@@ -13,6 +13,8 @@ export async function GET(request: NextRequest) {
   if (!shopId) return NextResponse.json({ ok: false, message: 'shop_id required' }, { status: 400 });
   if (shopId !== auth.shopId) return NextResponse.json({ ok: false, message: 'Forbidden' }, { status: 403 });
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+  const activeCheck = await ensureActiveShop(shopId);
+  if (!activeCheck.ok) return activeCheck.response;
   const { data, error } = await supabase.from('sales').select('*, products(name, unit)').eq('shop_id', shopId).order('created_at', { ascending: false });
   if (error) return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
   const sales = (data ?? []).map((sale: any) => ({
@@ -24,8 +26,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = readShopSession(request);
   try {
-    const auth = readShopSession(request);
     if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
     const body = await request.json();
     const shopId = String(body.shop_id ?? '');
@@ -37,6 +39,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+    const activeCheck = await ensureActiveShop(shopId);
+    if (!activeCheck.ok) return activeCheck.response;
     const { data: product, error: productError } = await supabase
       .from('products')
       .select('*')
@@ -74,6 +78,12 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
   } catch (error) {
     console.error('Sale route failed', error);
+    await recordUsageEvent({
+      shopId: auth?.shopId ?? null,
+      channel: 'api',
+      status: 'error',
+      detail: 'sales_post_failed',
+    });
     return NextResponse.json({ ok: false, error: 'Sale request failed' }, { status: 500 });
   }
 }
