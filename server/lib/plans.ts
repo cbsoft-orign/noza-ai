@@ -24,7 +24,7 @@ export const DEFAULT_PAYMENT_PLANS: PaymentPlanConfig[] = [
   {
     id: 'daily',
     paymentType: '200_daily',
-    name: 'Daily MoMo Plan',
+    name: 'Daily Mobile Money Plan',
     description: 'Unlimited products with daily automated WhatsApp digests.',
     priceRwf: 200,
     credits: 25,
@@ -40,7 +40,7 @@ export const DEFAULT_PAYMENT_PLANS: PaymentPlanConfig[] = [
   {
     id: 'monthly',
     paymentType: '5000_monthly',
-    name: 'Monthly MoMo Plan',
+    name: 'Monthly Mobile Money Plan',
     description: 'Full access for established shops and multiple workers.',
     priceRwf: 5000,
     credits: 200,

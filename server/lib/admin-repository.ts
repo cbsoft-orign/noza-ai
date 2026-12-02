@@ -90,6 +90,8 @@ function normalizePayment(raw: Record<string, unknown>): Payment {
     reviewed_at: raw.reviewed_at ? String(raw.reviewed_at) : override?.reviewed_at ?? null,
     reviewed_by: raw.reviewed_by ? String(raw.reviewed_by) : override?.reviewed_by ?? null,
     review_note: raw.review_note ? String(raw.review_note) : override?.review_note ?? null,
+    provider: raw.provider ? String(raw.provider) : null,
+    provider_status: raw.provider_status ? String(raw.provider_status) : null,
   };
 }
 
@@ -501,6 +503,9 @@ export async function reviewAdminPayment(input: {
   if (!supabase) {
     const payment = db.payments.find((p) => p.id === input.paymentId);
     if (!payment) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
+    if (payment.provider === 'pawapay') {
+      return { ok: false, statusCode: 409, message: 'PawaPay payments can only be approved after provider confirmation.' };
+    }
     if (payment.status !== 'pending') {
       return { ok: false, statusCode: 409, message: `Payment is already ${payment.status}.` };
     }
@@ -550,6 +555,9 @@ export async function reviewAdminPayment(input: {
   if (!rawPayment) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
 
   const payment = normalizePayment(rawPayment as Record<string, unknown>);
+  if (payment.provider === 'pawapay') {
+    return { ok: false, statusCode: 409, message: 'PawaPay payments can only be approved after provider confirmation.' };
+  }
   if (payment.status !== 'pending') {
     return { ok: false, statusCode: 409, message: `Payment is already ${payment.status}.` };
   }
@@ -838,6 +846,9 @@ export async function deleteAdminPayment(input: {
   if (!supabase) {
     const idx = db.payments.findIndex((p) => p.id === input.paymentId);
     if (idx < 0) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
+    if (db.payments[idx].provider === 'pawapay') {
+      return { ok: false, statusCode: 409, message: 'PawaPay payment records cannot be deleted.' };
+    }
     const [removed] = db.payments.splice(idx, 1);
     delete db.paymentOverrides[input.paymentId];
     await recordAdminAudit({
@@ -857,6 +868,9 @@ export async function deleteAdminPayment(input: {
     .maybeSingle();
   if (fetchErr) return { ok: false, statusCode: 500, message: fetchErr.message };
   if (!existing) return { ok: false, statusCode: 404, message: 'Payment record not found.' };
+  if (existing.provider === 'pawapay') {
+    return { ok: false, statusCode: 409, message: 'PawaPay payment records cannot be deleted.' };
+  }
 
   const { error: delErr } = await supabase.from('payments').delete().eq('id', input.paymentId);
   if (delErr) return { ok: false, statusCode: 500, message: delErr.message };

@@ -18,7 +18,7 @@ export default function Reports() {
   const triggerDailyReport = async () => {
     setTriggering(true);
     try {
-      const res = await fetch(apiUrl('/api/cron/daily-report'));
+      const res = await fetch(apiUrl('/api/cron/daily-report'), { credentials: 'include' });
       const data = await res.json();
       if (data.ok) {
         setReportSent(true);

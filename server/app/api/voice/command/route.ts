@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { ensureActiveShop, forbiddenForWorkersResponse, isShopOwner, readShopSession } from '@/lib/shop-session';
 import { getPlanByTier } from '@/lib/plans';
 import { normalizeProductName } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
@@ -178,6 +178,7 @@ async function handleVoiceCommandPost(
   session: ReturnType<typeof readShopSession>
 ) {
   if (!session) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+  if (!isShopOwner(session)) return forbiddenForWorkersResponse();
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
   const activeCheck = await ensureActiveShop(session.shopId);
   if (!activeCheck.ok) return activeCheck.response;

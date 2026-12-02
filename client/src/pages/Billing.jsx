@@ -4,13 +4,28 @@ import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
 
+const PAYMENT_PROVIDERS = [
+  {
+    provider: 'MTN_MOMO_RWA',
+    name: 'MTN MoMo',
+    description: 'Mobile Money',
+    logo: '/payment-providers/mtn-rwanda.jpg',
+  },
+  {
+    provider: 'AIRTEL_RWA',
+    name: 'Airtel Money',
+    description: 'Mobile Money',
+    logo: '/payment-providers/airtel-rwanda.png',
+  },
+];
+
 export default function Billing() {
   const { shop, refreshShopData, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const [selectedPlan, setSelectedPlan] = useState('200_daily');
   const [phone, setPhone] = useState(shop.phone || '');
-  const [momoRef, setMomoRef] = useState(() => `MOMO-${Math.floor(100000 + Math.random() * 900000)}`);
+  const [provider, setProvider] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -55,7 +70,7 @@ export default function Billing() {
     loadPayments();
   }, [loadPlans, loadPayments]);
 
-  const hasPendingPayments = payments.some((p) => p.status === 'pending');
+  const hasPendingPayments = payments.some((p) => p.provider === 'pawapay' && p.status === 'pending');
 
   useEffect(() => {
     const syncBillingStatus = () => {
@@ -75,10 +90,6 @@ export default function Billing() {
     };
   }, [hasPendingPayments, loadPayments, refreshShopData]);
 
-  const handleGenerateRef = () => {
-    setMomoRef(`MOMO-${Math.floor(100000 + Math.random() * 900000)}`);
-  };
-
   const freeCfg = plans.find((p) => p.id === 'free');
   const dailyCfg = plans.find((p) => p.id === 'daily');
   const monthlyCfg = plans.find((p) => p.id === 'monthly');
@@ -90,8 +101,8 @@ export default function Billing() {
   const handlePayment = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setSuccessMsg('');
     setProcessing(true);
-    const amount = selectedPlan === '5000_monthly' ? monthlyPrice : dailyPrice;
     try {
       const res = await fetch(apiUrl('/api/payments'), {
         method: 'POST',
@@ -100,28 +111,26 @@ export default function Billing() {
         body: JSON.stringify({
           phone: phone || shop.phone,
           type: selectedPlan,
-          amount,
-          momo_ref: momoRef || `MOMO-${Date.now()}`,
+          provider,
         }),
       });
       const data = await res.json();
       if (res.ok && data.ok) {
-        const refUsed = data.payment?.momo_ref || momoRef;
-        setSuccessMsg(
-          data.pendingApproval
-            ? (typeof t?.billing?.pendingSubmitted === 'function'
-                ? t.billing.pendingSubmitted(refUsed)
-                : `Payment ${refUsed} submitted for Super Admin approval.`)
-            : t.billing.upgradeSuccess(selectedPlan)
-        );
-        handleGenerateRef();
+        const refUsed = data.payment?.provider_deposit_id || data.payment?.momo_ref || '';
+        const providerName = PAYMENT_PROVIDERS.find((item) => item.provider === provider)?.name || provider;
+        if (data.providerAccepted) {
+          setSuccessMsg(t.billing.pendingSubmitted(providerName, refUsed));
+        } else {
+          setErrorMsg(t.billing.paymentStatusUnknown);
+        }
         await Promise.all([loadPayments(), refreshShopData()]);
         setTimeout(() => setSuccessMsg(''), 7000);
       } else {
         setErrorMsg(data.message || t.billing.paymentFailed);
       }
     } catch {
-      setErrorMsg(t.auth.backendUnavailable);
+      setErrorMsg(t.billing.paymentStatusUnknown);
+      loadPayments();
     } finally {
       setProcessing(false);
     }
@@ -198,7 +207,7 @@ export default function Billing() {
           </div>
         </div>
 
-        {/* Daily MoMo Plan */}
+        {/* Daily Mobile Money Plan */}
         <div
           onClick={() => dailyActive && setSelectedPlan('200_daily')}
           className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
@@ -260,7 +269,7 @@ export default function Billing() {
           </button>
         </div>
 
-        {/* Monthly MoMo Plan */}
+        {/* Monthly Mobile Money Plan */}
         <div
           onClick={() => monthlyActive && setSelectedPlan('5000_monthly')}
           className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
@@ -323,7 +332,7 @@ export default function Billing() {
         </div>
       </div>
 
-      {/* MTN MoMo Payment Form */}
+      {/* Mobile Money Payment Form */}
       <div
         className={`border rounded-3xl p-5 sm:p-8 max-w-xl mx-auto shadow-sm transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
@@ -347,6 +356,53 @@ export default function Billing() {
         </div>
 
         <form onSubmit={handlePayment} className="space-y-4">
+          <fieldset>
+            <legend className={`block text-xs font-semibold uppercase tracking-wider mb-2 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+              {t.billing.providerLabel}
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              {PAYMENT_PROVIDERS.map((item) => {
+                const selected = provider === item.provider;
+                return (
+                  <button
+                    key={item.provider}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setProvider(item.provider)}
+                    className={`relative min-h-32 rounded-2xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#08D9C0] ${
+                      selected
+                        ? 'border-[#08D9C0] bg-[#087E73]/15 ring-2 ring-[#08D9C0]/50'
+                        : dark
+                        ? 'border-[#202829] bg-[#07090A] hover:border-slate-600'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-400'
+                    }`}
+                  >
+                    {selected && (
+                      <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#08D9C0] text-black">
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </span>
+                    )}
+                    <span className="flex h-14 items-center justify-center rounded-xl bg-white px-3">
+                      <img
+                        src={item.logo}
+                        alt={`${item.name} logo`}
+                        loading="lazy"
+                        decoding="async"
+                        className="max-h-10 max-w-full object-contain"
+                      />
+                    </span>
+                    <span className={`mt-2 block text-sm font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                      {item.name}
+                    </span>
+                    <span className={`mt-0.5 block text-[11px] ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+                      {item.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <div>
             <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
               {t.billing.shopPhoneLabel}
@@ -367,32 +423,6 @@ export default function Billing() {
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-                {t.billing.momoRefLabel}
-              </label>
-              <button
-                type="button"
-                onClick={handleGenerateRef}
-                className="text-[11px] text-[#08D9C0] hover:underline font-semibold"
-              >
-                {lang === 'rw' ? 'Hindura Code' : 'Generate New'}
-              </button>
-            </div>
-            <input
-              type="text"
-              value={momoRef}
-              onChange={(e) => setMomoRef(e.target.value)}
-              placeholder="MOMO-REF-994821"
-              className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-[#747E80]' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
-              }`}
-              required
-            />
-          </div>
-
-          {/* Info pill about MTN MoMo Push */}
           <div
             className={`p-3.5 rounded-2xl border text-xs flex items-center gap-3 ${
               dark ? 'bg-[#07090A] border-[#202829] text-slate-300' : 'bg-amber-50/70 border-amber-200 text-amber-900'
@@ -401,14 +431,14 @@ export default function Billing() {
             <Smartphone className="w-5 h-5 text-amber-400 shrink-0" />
             <p className="leading-relaxed">
               {lang === 'rw'
-                ? 'Uzakira ubutumwa bwa MTN MoMo kuri terefone yawe bwo kwemeza umubare w’amafaranga n’umubare w’ibanga (PIN).'
-                : 'You will receive an MTN MoMo prompt on your phone to confirm the payment with your PIN.'}
+                ? 'Uzakira ubutumwa bwo kwemeza kwishyura kuri Mobile Money wahisemo. Ipaki izafunguka ari uko PawaPay yemeje ko amafaranga yakiriwe.'
+                : 'Approve the mobile-money prompt on your phone. Your plan activates only after PawaPay confirms the funds were collected.'}
             </p>
           </div>
 
           <button
             type="submit"
-            disabled={processing}
+            disabled={processing || hasPendingPayments || !provider}
             className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-extrabold text-sm sm:text-base hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 flex items-center justify-center gap-2 mt-4 active:scale-95 disabled:opacity-50"
           >
             {processing ? (
@@ -416,12 +446,12 @@ export default function Billing() {
             ) : (
               <Zap className="w-5 h-5" />
             )}
-            <span>{processing ? t.common.processing : t.billing.authorizeBtn}</span>
+            <span>{processing ? t.common.processing : hasPendingPayments ? t.billing.pendingExists : t.billing.authorizeBtn}</span>
           </button>
         </form>
       </div>
 
-      {/* Payment History & Verification Status */}
+      {/* Payment History & Provider Status */}
       <div
         className={`border rounded-3xl p-5 sm:p-6 transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
@@ -485,7 +515,7 @@ export default function Billing() {
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-amber-500 font-semibold">
                           <Clock className="w-4 h-4 shrink-0" />
-                          <span>{t.billing.statusPending}</span>
+                          <span>{p.provider === 'pawapay' ? t.billing.statusPending : t.billing.statusManualPending}</span>
                         </span>
                       )}
                     </td>

@@ -13,11 +13,16 @@ Minimal Next.js 14 backend for a WhatsApp + voice stock manager for Rwanda.
 2. Stock, sell, product creation, price updates, and restocking command parsing
 3. Daily sales report cron
 4. Voice transcription flow
-5. Payment + plan gating
+5. PawaPay mobile-money deposits and plan gating
+
+## Shop worker access
+Shop owners add workers from Team using each worker's Rwandan mobile number. Workers sign in with that registered number on the normal sign-in screen and can use the dashboard, inventory view, and POS checkout. Worker accounts cannot access reports, profit or purchase-cost details, billing, shop settings, team management, product/stock changes, or voice commands; these restrictions are enforced by the API as well as the client.
+
+Sign-in currently uses phone numbers without a password or PIN, for both owners and workers.
 
 ## Local setup
 1. Copy `.env.example` to `.env.local`
-2. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` using the server-only secret/service-role key from Supabase Project Settings → API Keys. Do not use the publishable/anon key here or expose the service-role key to the frontend. Fill in WhatsApp variables as needed.
+2. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` using the server-only secret/service-role key from Supabase Project Settings → API Keys. Do not use the publishable/anon key here or expose the service-role key to the frontend. Set `SHOP_SESSION_SECRET` to a long random value and fill in WhatsApp variables as needed.
 3. Install Node dependencies and run the backend:
    ```powershell
    npm install
@@ -29,6 +34,16 @@ The development server writes to `.next-dev`, separate from production builds in
 The POS and dashboard use the Kinyarwanda-specific `OpenVoiceOS/w2v-bert-2.0-kinyarwanda-onnx` int8 model in a browser Web Worker. Its approximately 584 MB model file is downloaded once and cached in browser storage; transcription runs locally and microphone audio is not uploaded. The model is an ONNX export of `badrex/w2v-bert-2.0-kinyarwanda-asr` and is licensed CC-BY-4.0. Attribution: Badr M. Abdullah / ASRwanda team and Digital Umuganda; ONNX export by OpenVoiceOS. The browser also downloads the small feature-extractor configuration from Hugging Face. No Python installation, Hugging Face token, or transcription API key is required. Only recognized text is sent to the authenticated server command endpoint. WhatsApp voice notes are not transcribed; use the signed-in browser microphone or send text commands.
 
 For an existing Supabase database, apply `supabase/migrations/20261119_extend_product_units.sql` in the Supabase SQL Editor before using the additional product units. It also corrects common existing product units, including Ibirayi to kg.
+
+## PawaPay payments
+Shop owners can request plan payments through the Rwanda providers enabled on the PawaPay account (MTN MoMo and/or Airtel Money). The backend creates a unique deposit before requesting payment, and only activates a plan after PawaPay's authenticated status endpoint confirms the deposit is `COMPLETED`. The callback endpoint also verifies status directly with PawaPay; callback payloads alone never grant a plan. Pending deposits are reconciled when the owner opens Billing, and a shop can have only one pending PawaPay deposit at a time.
+
+1. Apply `supabase/migrations/20261202_pawapay_payments.sql` to the Supabase database. It adds provider metadata and the transactional, idempotent plan-settlement function.
+2. Set `PAWAPAY_API_TOKEN` on the backend only. Set `PAWAPAY_ENV=sandbox` for testing; use `production` only with a production PawaPay token and after the merchant account and Rwanda deposit providers are enabled. Keep PawaPay's “Only accept signed requests” option disabled unless signed-request support has been configured. Never expose the token to the client.
+3. Configure the PawaPay deposit callback URL as `https://<your-backend-host>/api/payments/pawapay/callback`. The callback is only a reconciliation trigger; the backend independently checks the deposit using its API token.
+4. Confirm the provider list in Billing, then test a deposit in PawaPay sandbox. Sandbox skips the real customer PIN prompt. Live collections require a production account and working provider configuration.
+
+The old manual payment-review flow remains available for legacy/admin-recorded payments. PawaPay deposits cannot be manually approved; only provider-confirmed completion can activate their plan.
 
 ## Key endpoints
 - `GET /api/health`

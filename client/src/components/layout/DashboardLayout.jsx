@@ -5,10 +5,12 @@ import TopNavbar from './TopNavbar';
 import MobileBottomNav from './MobileBottomNav';
 import { navigationItems } from '../../data/navigationData';
 import { useApp } from '../../context/useApp';
+import { useLocation } from 'react-router-dom';
 
 export default function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { theme, isAuthenticated, authLoading } = useApp();
+  const { theme, user, isAuthenticated, authLoading } = useApp();
+  const location = useLocation();
 
   // Prevent background scrolling when mobile sidebar is open
   useEffect(() => {
@@ -34,11 +36,18 @@ export default function DashboardLayout() {
   }
 
   if (!isAuthenticated) return <Navigate to="/signin" replace />;
+  const ownerOnlyPaths = ['/reports', '/team', '/billing', '/settings'];
+  if (user.role === 'worker' && ownerOnlyPaths.includes(location.pathname)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  const visibleNavigationItems = user.role === 'worker'
+    ? navigationItems.filter((item) => ['dashboard', 'products', 'pos'].includes(item.id))
+    : navigationItems;
 
   return (
     <div className={`min-h-screen ${theme === 'dark' ? 'bg-[#07090A] text-white' : 'bg-slate-50 text-slate-900'} flex transition-colors`}>
       <Sidebar
-        navigationItems={navigationItems}
+        navigationItems={visibleNavigationItems}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />

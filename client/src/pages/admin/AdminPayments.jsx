@@ -470,7 +470,7 @@ export default function AdminPayments() {
                   <thead>
                     <tr className={`border-b text-[11px] uppercase tracking-wider ${dark ? 'border-[#202829] text-[#B4BABB]' : 'border-slate-200 text-slate-500'}`}>
                       <th className="py-2.5 pr-4 font-semibold">Shop</th>
-                      <th className="py-2.5 px-4 font-semibold">MoMo Ref</th>
+                      <th className="py-2.5 px-4 font-semibold">Payment Reference / Provider</th>
                       <th className="py-2.5 px-4 font-semibold">Plan</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
                       <th className="py-2.5 px-4 font-semibold">Status</th>
@@ -516,11 +516,17 @@ export default function AdminPayments() {
                           )}
                         </td>
                         <td className={`py-3 px-4 text-xs ${mutedText}`}>
-                          {item.reviewed_by ? `${item.reviewed_by}${item.review_note ? ` · ${item.review_note}` : ''}` : item.review_note || '—'}
+                          {item.provider === 'pawapay'
+                            ? `PawaPay${item.provider_status ? ` · ${item.provider_status}` : ''}${item.review_note ? ` · ${item.review_note}` : ''}`
+                            : item.reviewed_by
+                            ? `${item.reviewed_by}${item.review_note ? ` · ${item.review_note}` : ''}`
+                            : item.review_note || '—'}
                         </td>
                         <td className="py-3 pl-4 text-right">
                           <div className="inline-flex items-center gap-2">
-                            {item.status === 'pending' ? (
+                            {item.provider === 'pawapay' ? (
+                              <span className={`text-xs ${mutedText}`}>Provider-confirmed</span>
+                            ) : item.status === 'pending' ? (
                               <>
                                 <button
                                   type="button"
@@ -551,20 +557,22 @@ export default function AdminPayments() {
                                 {item.reviewed_at ? item.reviewed_at.slice(0, 10) : 'Completed'}
                               </span>
                             )}
-                            <button
-                              type="button"
-                              disabled={busyId === item.id}
-                              onClick={() => setDeletingItem(item)}
-                              aria-label="Delete payment"
-                              title="Delete payment record"
-                              className={`p-1.5 rounded-lg border transition disabled:opacity-50 ${
-                                dark
-                                  ? 'border-[#202829] text-slate-400 hover:text-red-400 hover:border-red-500/40'
-                                  : 'border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-300'
-                              }`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {item.provider !== 'pawapay' && (
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={() => setDeletingItem(item)}
+                                aria-label="Delete payment"
+                                title="Delete payment record"
+                                className={`p-1.5 rounded-lg border transition disabled:opacity-50 ${
+                                  dark
+                                    ? 'border-[#202829] text-slate-400 hover:text-red-400 hover:border-red-500/40'
+                                    : 'border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-300'
+                                }`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

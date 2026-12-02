@@ -21,9 +21,10 @@ import {
 import { getTranslations } from '../data/translations';
 
 export default function Products() {
-  const { shop, products, addProduct, addStock, theme, lang } = useApp();
+  const { shop, user, products, addProduct, addStock, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
+  const isOwner = user.role === 'owner';
 
   const [searchParams] = useSearchParams();
   const searchFromUrl = searchParams.get('search') || '';
@@ -111,6 +112,7 @@ export default function Products() {
       const res = await fetch(apiUrl('/api/products/from-image'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ village: shop.village }),
       });
       const data = await res.json();
@@ -139,7 +141,7 @@ export default function Products() {
             {t.products.subtitle}
           </p>
         </div>
-        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+        {isOwner && <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
           <button
             type="button"
             onClick={handleImageScan}
@@ -161,11 +163,11 @@ export default function Products() {
             <Plus className="w-4 h-4 shrink-0 stroke-[3]" />
             <span>{t.products.addProduct}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Free Plan Meter */}
-      <div
+      {isOwner && <div
         className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
@@ -196,7 +198,7 @@ export default function Products() {
           </div>
           <span className="text-xs font-bold shrink-0">{products.length}/10</span>
         </div>
-      </div>
+      </div>}
 
       {/* AI Shelf Scan Results Banner */}
       {scanResult && (
@@ -351,7 +353,7 @@ export default function Products() {
             </div>
           ) : (
             filteredProducts.map((p) => {
-              const margin = p.selling_price - p.buying_price;
+              const margin = isOwner ? p.selling_price - p.buying_price : 0;
               const isLow = p.quantity <= p.low_stock_threshold;
               return (
                 <div key={p.id} className="p-4 space-y-3">
@@ -375,19 +377,19 @@ export default function Products() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#07090A] text-xs">
+                  <div className={`grid ${isOwner ? 'grid-cols-3' : 'grid-cols-2'} gap-2 py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#07090A] text-xs`}>
                     <div>
                       <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colSelling}</span>
                       <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
                         RWF {p.selling_price.toLocaleString()}
                       </span>
                     </div>
-                    <div>
+                    {isOwner && <div>
                       <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colMargin}</span>
                       <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
                         +RWF {margin.toLocaleString()}
                       </span>
-                    </div>
+                    </div>}
                     <div>
                       <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colStock}</span>
                       <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
@@ -396,7 +398,7 @@ export default function Products() {
                     </div>
                   </div>
 
-                  <div className="flex justify-end pt-1">
+                  {isOwner && <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -412,7 +414,7 @@ export default function Products() {
                       <PackagePlus className="w-4 h-4" />
                       <span>{t.products.addStockBtn}</span>
                     </button>
-                  </div>
+                  </div>}
                 </div>
               );
             })
@@ -431,24 +433,24 @@ export default function Products() {
                 }`}
               >
                 <th className="py-4 px-6">{t.products.colName}</th>
-                <th className="py-4 px-6">{t.products.colCost}</th>
+                {isOwner && <th className="py-4 px-6">{t.products.colCost}</th>}
                 <th className="py-4 px-6">{t.products.colSelling}</th>
-                <th className="py-4 px-6">{t.products.colMargin}</th>
+                {isOwner && <th className="py-4 px-6">{t.products.colMargin}</th>}
                 <th className="py-4 px-6">{t.products.colStock}</th>
                 <th className="py-4 px-6">{t.products.colStatus}</th>
-                <th className="py-4 px-6 text-right">{t.products.colActions}</th>
+                {isOwner && <th className="py-4 px-6 text-right">{t.products.colActions}</th>}
               </tr>
             </thead>
             <tbody className={`divide-y text-sm ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className={`py-12 text-center ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  <td colSpan={isOwner ? 7 : 4} className={`py-12 text-center ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {normalizedSearch ? t.products.noMatch : t.products.noProducts}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((p) => {
-                  const margin = p.selling_price - p.buying_price;
+                  const margin = isOwner ? p.selling_price - p.buying_price : 0;
                   const isLow = p.quantity <= p.low_stock_threshold;
                   return (
                     <tr
@@ -461,16 +463,16 @@ export default function Products() {
                           ({formatUnitLabel(p.unit, lang)})
                         </span>
                       </td>
-                      <td className={`py-4 px-6 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                      {isOwner && <td className={`py-4 px-6 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
                         RWF {p.buying_price.toLocaleString()} / {formatUnitLabel(p.unit, lang)}
-                      </td>
+                      </td>}
                       <td className={`py-4 px-6 font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
                         RWF {p.selling_price.toLocaleString()}{' '}
                         <span className="font-normal text-xs text-slate-500">/ {formatUnitLabel(p.unit, lang)}</span>
                       </td>
-                      <td className={`py-4 px-6 font-semibold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
+                      {isOwner && <td className={`py-4 px-6 font-semibold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
                         +RWF {margin.toLocaleString()}
-                      </td>
+                      </td>}
                       <td className={`py-4 px-6 font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
                         {formatUnitAmount(p.quantity, p.unit, lang)}
                       </td>
@@ -485,7 +487,7 @@ export default function Products() {
                           </span>
                         )}
                       </td>
-                      <td className="py-4 px-6 text-right">
+                      {isOwner && <td className="py-4 px-6 text-right">
                         <button
                           type="button"
                           onClick={() => {
@@ -501,7 +503,7 @@ export default function Products() {
                           <PackagePlus className="w-3.5 h-3.5" />
                           {t.products.addStockBtn}
                         </button>
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })

@@ -1,34 +1,64 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Users, UserPlus, Phone, X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { getTranslations } from '../data/translations';
+import { apiUrl } from '../api';
 
 export default function Team() {
   const { user, shop, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
-  const [workers, setWorkers] = useState([
-    { id: 1, name: 'Jean Bosco', phone: '250788111222', role: 'worker', salesToday: 145000 },
-    { id: 2, name: 'Marie Uwase', phone: '250788333444', role: 'worker', salesToday: 98000 },
-  ]);
+  const [workers, setWorkers] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [workerName, setWorkerName] = useState('');
   const [workerPhone, setWorkerPhone] = useState('');
   const [successToast, setSuccessToast] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [loadingWorkers, setLoadingWorkers] = useState(true);
+  const [savingWorker, setSavingWorker] = useState(false);
 
-  const handleAddWorker = (e) => {
+  useEffect(() => {
+    let active = true;
+    fetch(apiUrl('/api/team'), { credentials: 'include' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.message || 'Could not load workers.');
+        if (active) setWorkers(data.workers);
+      })
+      .catch((error) => {
+        if (active) setErrorMessage(error.message || 'Could not load workers.');
+      })
+      .finally(() => {
+        if (active) setLoadingWorkers(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handleAddWorker = async (e) => {
     e.preventDefault();
     if (!workerName.trim() || !workerPhone.trim()) return;
-    setWorkers((prev) => [
-      ...prev,
-      { id: Date.now(), name: workerName.trim(), phone: workerPhone.trim(), role: 'worker', salesToday: 0 },
-    ]);
-    const addedName = workerName;
-    setWorkerName('');
-    setWorkerPhone('');
-    setIsModalOpen(false);
-    setSuccessToast(lang === 'rw' ? `${addedName} yongerewe mu bakozi neza!` : `${addedName} added to the team!`);
-    setTimeout(() => setSuccessToast(''), 4000);
+    setErrorMessage('');
+    setSavingWorker(true);
+    try {
+      const res = await fetch(apiUrl('/api/team'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name: workerName, phone: workerPhone }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || 'Could not create worker.');
+      setWorkers((prev) => [...prev, data.worker]);
+      setWorkerName('');
+      setWorkerPhone('');
+      setIsModalOpen(false);
+      setSuccessToast(lang === 'rw' ? `${data.worker.name} yongerewe mu bakozi neza!` : `${data.worker.name} added to the team!`);
+      setTimeout(() => setSuccessToast(''), 4000);
+    } catch (error) {
+      setErrorMessage(error.message || 'Could not create worker.');
+    } finally {
+      setSavingWorker(false);
+    }
   };
 
   return (
@@ -63,6 +93,11 @@ export default function Team() {
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{successToast}</span>
         </div>
+      )}
+      {errorMessage && (
+        <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm font-semibold text-red-500">
+          {errorMessage}
+        </p>
       )}
 
       {/* Authorized Personnel List */}
@@ -117,7 +152,13 @@ export default function Team() {
           </div>
 
           {/* Worker Tiles */}
-          {workers.map((w) => (
+          {loadingWorkers ? (
+            <p className={`p-5 text-sm ${dark ? 'text-slate-400' : 'text-slate-500'}`}>Loading workers...</p>
+          ) : workers.length === 0 ? (
+            <p className={`p-5 text-sm ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+              {lang === 'rw' ? 'Nta mukozi urashyirwamo.' : 'No workers added yet.'}
+            </p>
+          ) : workers.map((w) => (
             <div
               key={w.id}
               className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
@@ -145,9 +186,6 @@ export default function Team() {
                     >
                       <Phone className="w-3 h-3" /> {w.phone}
                     </a>
-                    <span className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                      • {t.team.salesToday} <strong className={dark ? 'text-white' : 'text-slate-900'}>RWF {w.salesToday.toLocaleString()}</strong>
-                    </span>
                   </div>
                 </div>
               </div>
@@ -242,9 +280,10 @@ export default function Team() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform"
+                  disabled={savingWorker}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  {t.team.saveWorker}
+                  {savingWorker ? (lang === 'rw' ? 'Birabikwa...' : 'Saving...') : t.team.saveWorker}
                 </button>
               </div>
             </form>

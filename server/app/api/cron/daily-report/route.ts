@@ -1,12 +1,21 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { createDailyReport, db } from '@/lib/store';
 import { sendWhatsAppText } from '@/lib/whatsapp';
+import { forbiddenForWorkersResponse, isShopOwner, readShopSession } from '@/lib/shop-session';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const session = readShopSession(request);
+  if (!session) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+  if (!isShopOwner(session)) return forbiddenForWorkersResponse();
+
   const today = new Date().toISOString().slice(0, 10);
   const reports: Array<{ shopId: string; report: any }> = [];
+  const shops = db.shops.filter((shop) => shop.id === session.shopId);
+  if (shops.length === 0) {
+    return NextResponse.json({ ok: false, message: 'Shop not found.' }, { status: 404 });
+  }
 
-  for (const shop of db.shops) {
+  for (const shop of shops) {
     const report = createDailyReport(shop.id, today);
     const totalProfit = report.total_profit;
     const message = `Muraho ${shop.name} Uyu munsi: Wagurishije ${report.total_sales.toLocaleString()} RWF Inyungu: ${report.total_profit.toLocaleString()} RWF Stock isigaye: ${report.stock_value.toLocaleString()} RWF`;

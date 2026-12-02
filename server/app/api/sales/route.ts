@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { isDiscreteProductUnit } from '@/lib/product-units';
 import { supabase } from '@/lib/supabase';
-import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { ensureActiveShop, forbiddenForWorkersResponse, isShopOwner, readShopSession } from '@/lib/shop-session';
 import { recordUsageEvent } from '@/lib/telemetry';
 import type { NextRequest } from 'next/server';
 
 export async function GET(request: NextRequest) {
   const auth = readShopSession(request);
   if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+  if (!isShopOwner(auth)) return forbiddenForWorkersResponse();
   const url = new URL(request.url);
   const shopId = url.searchParams.get('shop_id');
   if (!shopId) return NextResponse.json({ ok: false, message: 'shop_id required' }, { status: 400 });
@@ -67,9 +68,19 @@ export async function POST(request: NextRequest) {
       selling_price_at_time: product.selling_price,
       buying_price_at_time: product.buying_price,
       profit,
-      sold_by: body.sold_by === 'worker' ? 'worker' : 'owner',
+      sold_by: isShopOwner(auth) ? (body.sold_by === 'worker' ? 'worker' : 'owner') : 'worker',
     }).select('*').single();
     if (saleError || !sale) return NextResponse.json({ ok: false, message: saleError?.message ?? 'Could not record sale' }, { status: 500 });
+
+    if (!isShopOwner(auth)) {
+      const { profit: _profit, buying_price_at_time: _buyingPriceAtTime, ...workerSale } = sale;
+      const { buying_price: _buyingPrice, ...workerProduct } = product;
+      return NextResponse.json({
+        ok: true,
+        item: { ...workerSale, product_name: product.name, product_unit: product.unit },
+        product: { ...workerProduct, quantity: newQuantity },
+      }, { status: 201 });
+    }
 
     return NextResponse.json({
       ok: true,

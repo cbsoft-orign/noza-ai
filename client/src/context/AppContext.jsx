@@ -85,12 +85,12 @@ export function AppProvider({ children }) {
   };
 
   const refreshShopData = useCallback(async () => {
-    if (!shop.phone || !isAuthenticated) return;
+    if (!shop.id || !isAuthenticated) return;
     if (shopDataRefreshRef.current) return shopDataRefreshRef.current;
 
     const requestVersion = authRequestVersion.current;
     const request = (async () => {
-      const res = await fetch(apiUrl(`/api/shop?phone=${encodeURIComponent(shop.phone)}`), { credentials: 'include' });
+      const res = await fetch(apiUrl(`/api/shop?shop_id=${encodeURIComponent(shop.id)}`), { credentials: 'include' });
       const data = await res.json();
       if (requestVersion !== authRequestVersion.current) return;
       if (!res.ok || !data.ok) {
@@ -115,7 +115,7 @@ export function AppProvider({ children }) {
     } finally {
       if (shopDataRefreshRef.current === request) shopDataRefreshRef.current = null;
     }
-  }, [shop.phone, isAuthenticated]);
+  }, [shop.id, isAuthenticated]);
 
   useEffect(() => {
     fetch(apiUrl('/api/health'))
@@ -147,12 +147,12 @@ export function AppProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!shop.phone || !isAuthenticated) return;
+    if (!shop.id || !isAuthenticated) return;
     refreshShopData().catch((error) => console.error('Initial shop data refresh failed', error));
-  }, [shop.phone, isAuthenticated, refreshShopData]);
+  }, [shop.id, isAuthenticated, refreshShopData]);
 
   useEffect(() => {
-    if (!shop.phone || !isAuthenticated) return;
+    if (!shop.id || !isAuthenticated) return;
     let active = true;
     const refreshVisibleShopData = () => {
       if (!active || document.visibilityState === 'hidden') return;
@@ -167,7 +167,7 @@ export function AppProvider({ children }) {
       window.removeEventListener('focus', refreshVisibleShopData);
       document.removeEventListener('visibilitychange', refreshVisibleShopData);
     };
-  }, [shop.phone, isAuthenticated, refreshShopData]);
+  }, [shop.id, isAuthenticated, refreshShopData]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));

@@ -23,7 +23,8 @@ export default function WelcomeHeader() {
         </p>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+      {user.role === 'owner' && (
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
         <button
           type="button"
           onClick={() => navigate('/billing')}
@@ -48,7 +49,8 @@ export default function WelcomeHeader() {
             {t.dashboard.creditsLeft(shop.credits)}
           </span>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

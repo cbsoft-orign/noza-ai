@@ -4,7 +4,9 @@ import { getPlanByTier } from '@/lib/plans';
 import { supabase } from '@/lib/supabase';
 import {
   ensureActiveShop,
+  forbiddenForWorkersResponse,
   getEffectiveShopStatus,
+  isShopOwner,
   readShopSession,
   suspendedShopResponse,
 } from '@/lib/shop-session';
@@ -23,13 +25,20 @@ export async function GET(request: NextRequest) {
   if (!activeCheck.ok) return activeCheck.response;
   const { data, error } = await supabase.from('products').select('*').eq('shop_id', shopId).order('name');
   if (error) return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, items: data ?? [] });
+  const items = data ?? [];
+  return NextResponse.json({
+    ok: true,
+    items: isShopOwner(auth)
+      ? items
+      : items.map(({ buying_price: _buyingPrice, ...product }) => product),
+  });
 }
 
 export async function POST(request: NextRequest) {
   const auth = readShopSession(request);
   try {
     if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+    if (!isShopOwner(auth)) return forbiddenForWorkersResponse();
     const body = await request.json();
     const shopId = String(body.shop_id ?? '');
     if (!shopId) return NextResponse.json({ ok: false, message: 'shop_id required' }, { status: 400 });
@@ -106,6 +115,7 @@ export async function PATCH(request: NextRequest) {
   const auth = readShopSession(request);
   try {
     if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+    if (!isShopOwner(auth)) return forbiddenForWorkersResponse();
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
     const activeCheck = await ensureActiveShop(auth.shopId);
     if (!activeCheck.ok) return activeCheck.response;

@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import {
+  forbiddenForWorkersResponse,
   getEffectiveShopStatus,
+  isShopOwner,
   readShopSession,
   suspendedShopResponse,
 } from '@/lib/shop-session';
@@ -10,6 +12,7 @@ import type { NextRequest } from 'next/server';
 export async function GET(request: NextRequest) {
   const auth = readShopSession(request);
   if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+  if (!isShopOwner(auth)) return forbiddenForWorkersResponse();
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
   const [{ data: sales = [] }, { data: products = [] }, { data: shops = [] }] = await Promise.all([
     supabase.from('sales').select('*, products(name)').eq('shop_id', auth.shopId).order('created_at', { ascending: false }),

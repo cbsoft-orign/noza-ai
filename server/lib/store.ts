@@ -79,6 +79,8 @@ export type Payment = {
   reviewed_at?: string | null;
   reviewed_by?: string | null;
   review_note?: string | null;
+  provider?: string | null;
+  provider_status?: string | null;
 };
 
 export type User = {

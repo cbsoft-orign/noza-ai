@@ -32,10 +32,11 @@ function normalizeName(str) {
 }
 
 export default function POS() {
-  const { products, recordSale, addStock, theme, refreshShopData, lang } = useApp();
+  const { products, recordSale, addStock, theme, refreshShopData, lang, user } = useApp();
   const t = getTranslations(lang);
   const location = useLocation();
   const dark = theme === 'dark';
+  const isOwner = user.role === 'owner';
 
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productSearch, setProductSearch] = useState('');
@@ -74,7 +75,7 @@ export default function POS() {
   const quantityIsDiscrete = selectedProduct ? discreteProductUnits.has(selectedProduct.unit) : false;
   const numQuantity = Number(quantity) || 0;
   const saleTotal = numQuantity * Number(selectedProduct?.selling_price || 0);
-  const unitProfit = selectedProduct ? (Number(selectedProduct.selling_price) - Number(selectedProduct.buying_price)) : 0;
+  const unitProfit = isOwner && selectedProduct ? (Number(selectedProduct.selling_price) - Number(selectedProduct.buying_price)) : 0;
   const totalProfit = unitProfit * numQuantity;
   const isOutOfStock = selectedProduct ? Number(selectedProduct.quantity) <= 0 : false;
   const exceedsStock = selectedProduct ? numQuantity > Number(selectedProduct.quantity) : false;
@@ -141,7 +142,7 @@ export default function POS() {
     setCheckoutError('');
     setSubmittingSale(true);
     try {
-      const recorded = await recordSale(product.id, saleQuantity, soldBy);
+      const recorded = await recordSale(product.id, saleQuantity, isOwner ? soldBy : 'worker');
       if (recorded) {
         setSuccessMsg(
           t.pos.saleSuccess(
@@ -235,7 +236,7 @@ export default function POS() {
                 setWhatsappLog((prev) => [...prev, { sender: 'shop', text: data.response }]);
                 showToast(data.response, 'success');
               } else {
-                const ok = await recordSale(matchedProduct.id, qtyToSell, soldBy);
+                const ok = await recordSale(matchedProduct.id, qtyToSell, isOwner ? soldBy : 'worker');
                 if (ok) {
                   showToast(lang === 'rw' ? 'Byagurishijwe neza!' : 'Sale recorded successfully!', 'success');
                   setWhatsappLog((prev) => [
@@ -451,7 +452,7 @@ export default function POS() {
         {/* LEFT COLUMN: FAST CHECKOUT TILL (7 cols on large screens) */}
         {/* ============================================================ */}
         <div
-          className={`lg:col-span-7 border rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col justify-between transition-colors ${
+          className={`${isOwner ? 'lg:col-span-7' : 'lg:col-span-12'} border rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col justify-between transition-colors ${
             dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
           }`}
         >
@@ -675,7 +676,7 @@ export default function POS() {
               </div>
 
               {/* Cashier / Sold By Selector */}
-              <div>
+              {isOwner && <div>
                 <label
                   htmlFor="pos-sold-by"
                   className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${
@@ -697,10 +698,10 @@ export default function POS() {
                   <option value="owner">{t.common.owner}</option>
                   <option value="worker">{t.common.worker}</option>
                 </select>
-              </div>
+              </div>}
 
               {/* Order Calculation Preview Card */}
-              {selectedProduct && (
+              {isOwner && selectedProduct && (
                 <div
                   className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
                     dark ? 'bg-[#07090A] border-[#202829]' : 'bg-slate-50 border-slate-200'
@@ -751,7 +752,7 @@ export default function POS() {
         {/* ============================================================ */}
         {/* RIGHT COLUMN: WHATSAPP & VOICE BOT (5 cols on large screens) */}
         {/* ============================================================ */}
-        <div
+        {isOwner && <div
           id="voice-assistant"
           ref={voiceAssistantRef}
           className={`lg:col-span-5 border rounded-3xl p-4 sm:p-6 flex flex-col justify-between shadow-sm relative transition-colors ${
@@ -954,7 +955,7 @@ export default function POS() {
               <Send className="w-4 h-4" />
             </button>
           </form>
-        </div>
+        </div>}
       </div>
     </div>
   );

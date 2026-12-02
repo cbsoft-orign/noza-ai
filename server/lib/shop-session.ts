@@ -10,23 +10,33 @@ type ShopSession = {
   shopId: string;
   phone: string;
   expiresAt: number;
+  role?: 'owner' | 'worker';
+  userId?: string;
 };
 
 function secret() {
-  return process.env.SHOP_SESSION_SECRET || 'noza-development-session-secret';
+  const configuredSecret = process.env.SHOP_SESSION_SECRET;
+  if (configuredSecret) return configuredSecret;
+  return process.env.NODE_ENV === 'production' ? null : 'noza-development-session-secret';
 }
 
-export function createShopSession(shopId: string, phone: string) {
+export function createShopSession(shopId: string, phone: string, role: 'owner' | 'worker' = 'owner', userId?: string) {
+  const sessionSecret = secret();
+  if (!sessionSecret) throw new Error('SHOP_SESSION_SECRET must be configured in production.');
   const payload = Buffer.from(JSON.stringify({
     shopId,
     phone,
+    role,
+    userId,
     expiresAt: Date.now() + SESSION_TTL_MS,
   })).toString('base64url');
-  const signature = createHmac('sha256', secret()).update(payload).digest('base64url');
+  const signature = createHmac('sha256', sessionSecret).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
 
 export function readShopSession(request: NextRequest): ShopSession | null {
+  const sessionSecret = secret();
+  if (!sessionSecret) return null;
   const value = request.cookies.get(SHOP_SESSION_COOKIE)?.value;
   if (!value) return null;
   const separator = value.lastIndexOf('.');
@@ -34,7 +44,7 @@ export function readShopSession(request: NextRequest): ShopSession | null {
 
   const payload = value.slice(0, separator);
   const signature = value.slice(separator + 1);
-  const expected = createHmac('sha256', secret()).update(payload).digest('base64url');
+  const expected = createHmac('sha256', sessionSecret).update(payload).digest('base64url');
 
   const signatureBuffer = Buffer.from(signature);
   const expectedBuffer = Buffer.from(expected);
@@ -45,10 +55,19 @@ export function readShopSession(request: NextRequest): ShopSession | null {
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString()) as ShopSession;
     if (!session.shopId || !session.phone || session.expiresAt <= Date.now()) return null;
+    if (session.role !== undefined && session.role !== 'owner' && session.role !== 'worker') return null;
     return session;
   } catch {
     return null;
   }
+}
+
+export function isShopOwner(session: ShopSession) {
+  return session.role !== 'worker';
+}
+
+export function forbiddenForWorkersResponse() {
+  return NextResponse.json({ ok: false, message: 'This feature is only available to shop owners.' }, { status: 403 });
 }
 
 export function shopSessionCookie(value: string) {

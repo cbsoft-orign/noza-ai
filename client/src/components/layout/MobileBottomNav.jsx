@@ -3,7 +3,7 @@ import { LayoutDashboard, Package, ShoppingCart, FileText, Menu } from 'lucide-r
 import { useApp } from '../../context/useApp';
 
 export default function MobileBottomNav({ onOpenMenu }) {
-  const { lang, theme } = useApp();
+  const { lang, theme, user } = useApp();
   const dark = theme === 'dark';
 
   const navItems = [
@@ -23,11 +23,11 @@ export default function MobileBottomNav({ onOpenMenu }) {
       label: lang === 'rw' ? 'Gurisha' : 'POS',
       isPrimary: true,
     },
-    {
+    ...(user.role === 'owner' ? [{
       to: '/reports',
       icon: FileText,
       label: lang === 'rw' ? 'Raporo' : 'Reports',
-    },
+    }] : []),
   ];
 
   return (

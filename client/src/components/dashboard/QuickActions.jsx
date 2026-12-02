@@ -5,7 +5,7 @@ import { getTranslations } from '../../data/translations';
 
 export default function QuickActions() {
   const navigate = useNavigate();
-  const { theme, lang } = useApp();
+  const { theme, lang, user } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
 
@@ -39,7 +39,7 @@ export default function QuickActions() {
       path: '/pos#voice-assistant',
       color: 'from-[#087E73] to-[#08D9C0]',
     },
-  ];
+  ].filter((action) => user.role === 'owner' || ['record-sale'].includes(action.id));
 
   return (
     <div
