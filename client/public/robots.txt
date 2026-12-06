@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://noza.cbsoftlabs.com/sitemap.xml
