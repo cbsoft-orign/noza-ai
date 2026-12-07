@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     if (!activeCheck.ok) return activeCheck.response;
     const { data: product, error: productError } = await supabase
       .from('products')
-      .select('*')
+      .select('id, name, unit, quantity, selling_price, buying_price')
       .eq('shop_id', shopId)
       .eq('id', String(body.product_id))
       .maybeSingle();
@@ -57,24 +57,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, message: 'Insufficient stock' }, { status: 409 });
     }
 
-    const profit = quantity * (Number(product.selling_price) - Number(product.buying_price));
-    const newQuantity = Number(product.quantity) - quantity;
-    const { error: stockError } = await supabase.from('products').update({ quantity: newQuantity }).eq('id', product.id);
-    if (stockError) return NextResponse.json({ ok: false, message: stockError.message }, { status: 500 });
-    const { data: sale, error: saleError } = await supabase.from('sales').insert({
-      shop_id: shopId,
-      product_id: productId,
-      quantity_sold: quantity,
-      selling_price_at_time: product.selling_price,
-      buying_price_at_time: product.buying_price,
-      profit,
-      sold_by: isShopOwner(auth) ? (body.sold_by === 'worker' ? 'worker' : 'owner') : 'worker',
-    }).select('*').single();
-    if (saleError || !sale) return NextResponse.json({ ok: false, message: saleError?.message ?? 'Could not record sale' }, { status: 500 });
+    const { data: saleId, error: saleError } = await supabase.rpc('record_shop_cash_sale', {
+      p_shop_id: shopId,
+      p_product_id: productId,
+      p_quantity: quantity,
+      p_sold_by: isShopOwner(auth) ? (body.sold_by === 'worker' ? 'worker' : 'owner') : 'worker',
+    });
+    if (saleError) {
+      console.error('Cash sale could not be recorded', saleError);
+      return NextResponse.json({ ok: false, message: 'Could not record this sale.' }, { status: 500 });
+    }
+    if (!saleId) return NextResponse.json({ ok: false, message: 'Stock changed or is reserved for a pending mobile-money order.' }, { status: 409 });
+    const [{ data: sale, error: savedSaleError }, { data: updatedProduct, error: updatedProductError }] = await Promise.all([
+      supabase.from('sales').select('*').eq('id', saleId).single(),
+      supabase.from('products').select('id, name, unit, quantity, selling_price, buying_price').eq('id', productId).single(),
+    ]);
+    if (savedSaleError || updatedProductError || !sale || !updatedProduct) {
+      console.error('Recorded cash sale could not be reloaded', savedSaleError || updatedProductError);
+      return NextResponse.json({ ok: false, message: 'Sale was recorded, but its details could not be refreshed.' }, { status: 500 });
+    }
+    const newQuantity = Number(updatedProduct.quantity);
 
     if (!isShopOwner(auth)) {
       const { profit: _profit, buying_price_at_time: _buyingPriceAtTime, ...workerSale } = sale;
-      const { buying_price: _buyingPrice, ...workerProduct } = product;
+      const { buying_price: _buyingPrice, ...workerProduct } = updatedProduct;
       return NextResponse.json({
         ok: true,
         item: { ...workerSale, product_name: product.name, product_unit: product.unit },
@@ -85,7 +91,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       item: { ...sale, product_name: product.name, product_unit: product.unit },
-      product: { ...product, quantity: newQuantity },
+      product: { ...updatedProduct, quantity: newQuantity },
     }, { status: 201 });
   } catch (error) {
     console.error('Sale route failed', error);

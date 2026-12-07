@@ -86,8 +86,8 @@ function depositOperationStatus(operation: unknown): string | null {
   return null;
 }
 
-export async function getPawaPayProviders(): Promise<Array<{ provider: PawaPayProvider; name: string }>> {
-  const result = await requestPawaPay('/v2/active-conf?country=RWA&operationType=DEPOSIT');
+export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 'DEPOSIT'): Promise<Array<{ provider: PawaPayProvider; name: string }>> {
+  const result = await requestPawaPay(`/v2/active-conf?country=RWA&operationType=${operationType}`);
   if (!isRecord(result) || !Array.isArray(result.countries)) {
     throw new Error('PawaPay returned an invalid provider configuration.');
   }
@@ -109,17 +109,23 @@ export async function getPawaPayProviders(): Promise<Array<{ provider: PawaPayPr
     const provider = item.provider;
     if (provider !== 'MTN_MOMO_RWA' && provider !== 'AIRTEL_RWA') continue;
 
-    const supportsRwfDeposit = item.currencies.some((currency) => {
+    const supportsOperation = item.currencies.some((currency) => {
       if (!isRecord(currency) || currency.currency !== 'RWF' || !Array.isArray(currency.operationTypes)) {
         return false;
       }
       return currency.operationTypes.some((operation) => {
-        const status = depositOperationStatus(operation);
-        return status === null || status === 'OPERATIONAL';
+        const status = operationType === 'DEPOSIT'
+          ? depositOperationStatus(operation)
+          : isRecord(operation) && isRecord(operation.PAYOUT)
+            ? String(operation.PAYOUT.status ?? '')
+            : isRecord(operation) && operation.operationType === 'PAYOUT' && typeof operation.status === 'string'
+              ? operation.status
+              : null;
+        return status === 'OPERATIONAL';
       });
     });
 
-    if (supportsRwfDeposit) providers.add(provider);
+    if (supportsOperation) providers.add(provider);
   }
 
   return [...providers].map((provider) => ({ provider, name: providerNames[provider] }));
@@ -159,6 +165,30 @@ export async function createPawaPayDeposit(input: {
   });
 }
 
+export async function createPawaPayPayout(input: {
+  payoutId: string;
+  amount: number;
+  phoneNumber: string;
+  provider: PawaPayProvider;
+}): Promise<unknown> {
+  return requestPawaPay('/v2/payouts', {
+    method: 'POST',
+    body: JSON.stringify({
+      payoutId: input.payoutId,
+      amount: String(input.amount),
+      currency: 'RWF',
+      recipient: {
+        type: 'MMO',
+        accountDetails: {
+          phoneNumber: input.phoneNumber,
+          provider: input.provider,
+        },
+      },
+      customerMessage: 'NOZA shop payout',
+    }),
+  });
+}
+
 async function updatePendingPawaPayment(
   paymentId: string,
   values: Record<string, unknown>
@@ -192,6 +222,170 @@ export async function syncPawaPayPayment(depositId: string): Promise<{
   status?: string;
 }> {
   if (!supabase) throw new Error('Database not configured.');
+
+  const { data: shopTransaction, error: shopTransactionError } = await supabase
+    .from('shop_mobile_transactions')
+    .select('*')
+    .eq('deposit_id', depositId)
+    .maybeSingle();
+  if (shopTransactionError) throw new Error(`Could not load shop sale payment: ${shopTransactionError.message}`);
+  if (shopTransaction) {
+    if (shopTransaction.status !== 'pending') return { found: true, status: shopTransaction.status };
+    const result = await requestPawaPay(`/v2/deposits/${encodeURIComponent(depositId)}`);
+    if (!isRecord(result)) throw new Error('PawaPay returned an invalid sale payment status.');
+    if (result.status === 'NOT_FOUND') {
+      if (!isPawaPayProvider(shopTransaction.correspondent)) {
+        throw new Error('Pending shop sale is missing its mobile-money provider.');
+      }
+      const retry = await createPawaPayDeposit({
+        depositId,
+        amount: Number(shopTransaction.amount),
+        phoneNumber: String(shopTransaction.payer_phone),
+        provider: shopTransaction.correspondent,
+      });
+      if (isRecord(retry) && retry.status === 'REJECTED') {
+        await supabase.rpc('reject_shop_mobile_sale', { p_deposit_id: depositId, p_status: 'REJECTED' });
+        return { found: true, status: 'rejected' };
+      }
+      return { found: true, status: 'pending' };
+    }
+    if (result.status !== 'FOUND' || !isRecord(result.data)) {
+      throw new Error('PawaPay did not return this shop sale payment status.');
+    }
+    const deposit = result.data;
+    if (deposit.depositId !== depositId || typeof deposit.status !== 'string') {
+      throw new Error('PawaPay returned a mismatched shop sale payment.');
+    }
+    if (deposit.status === 'FAILED') {
+      const { error } = await supabase.rpc('reject_shop_mobile_sale', {
+        p_deposit_id: depositId, p_status: 'FAILED',
+      });
+      if (error) throw new Error(`Could not record failed shop sale payment: ${error.message}`);
+      return { found: true, status: 'rejected' };
+    }
+    if (deposit.status !== 'COMPLETED') {
+      const { error } = await supabase.from('shop_mobile_transactions')
+        .update({ provider_status: deposit.status })
+        .eq('deposit_id', depositId)
+        .eq('status', 'pending');
+      if (error) throw new Error(`Could not update shop sale payment status: ${error.message}`);
+      return { found: true, status: 'pending' };
+    }
+    const payer = isRecord(deposit.payer) ? deposit.payer : null;
+    const accountDetails = payer && isRecord(payer.accountDetails) ? payer.accountDetails : null;
+    const providerPhone = accountDetails?.phoneNumber ?? accountDetails?.phoneNUmber;
+    if (
+      !accountDetails ||
+      Number(deposit.amount) !== Number(shopTransaction.amount) ||
+      deposit.currency !== shopTransaction.currency ||
+      deposit.country !== 'RWA' ||
+      accountDetails.provider !== shopTransaction.correspondent ||
+      typeof providerPhone !== 'string' ||
+      normalizePhone(providerPhone) !== normalizePhone(String(shopTransaction.payer_phone))
+    ) {
+      const { error } = await supabase.rpc('reject_shop_mobile_sale', {
+        p_deposit_id: depositId, p_status: 'COMPLETED_MISMATCH',
+      });
+      if (error) throw new Error(`Could not record mismatched shop sale payment: ${error.message}`);
+      return { found: true, status: 'rejected' };
+    }
+    const { data: settled, error: settlementError } = await supabase.rpc('complete_shop_mobile_sale', {
+      p_deposit_id: depositId,
+      p_amount: Number(deposit.amount),
+      p_currency: String(deposit.currency),
+      p_phone: normalizePhone(providerPhone),
+      p_correspondent: String(accountDetails.provider),
+      p_provider_transaction_id: String(deposit.providerTransactionId ?? ''),
+    });
+    if (settlementError) throw new Error(`Could not settle shop sale payment: ${settlementError.message}`);
+    if (settled !== 'PAID' && settled !== 'ALREADY_PAID') {
+      throw new Error(`Shop sale payment was not settled (result: ${String(settled)}).`);
+    }
+    return { found: true, status: 'paid' };
+  }
+
+  const { data: customerOrder, error: customerOrderError } = await supabase
+    .from('customer_orders')
+    .select('id, shop_id, total_amount, status, payment_status, payment_method, payer_phone, mobile_provider, currency, provider_deposit_id')
+    .eq('provider_deposit_id', depositId)
+    .maybeSingle();
+  if (customerOrderError) throw new Error(`Could not load customer order payment: ${customerOrderError.message}`);
+  if (customerOrder) {
+    if (customerOrder.payment_status !== 'pending' || customerOrder.status !== 'payment_pending') {
+      return { found: true, status: customerOrder.payment_status };
+    }
+
+    const result = await requestPawaPay(`/v2/deposits/${encodeURIComponent(depositId)}`);
+    if (!isRecord(result)) throw new Error('PawaPay returned an invalid deposit status.');
+    if (result.status === 'NOT_FOUND') return { found: true, status: 'pending' };
+    if (result.status !== 'FOUND' || !isRecord(result.data)) {
+      throw new Error('PawaPay did not return this customer payment status.');
+    }
+
+    const deposit = result.data;
+    if (deposit.depositId !== depositId || typeof deposit.status !== 'string') {
+      throw new Error('PawaPay returned a mismatched customer deposit.');
+    }
+    if (deposit.status === 'FAILED') {
+      const { error } = await supabase
+        .from('customer_orders')
+        .update({
+          status: 'awaiting_payment',
+          payment_status: 'rejected',
+          provider_status: 'FAILED',
+          stock_reserved_until: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+        })
+        .eq('id', customerOrder.id)
+        .eq('payment_status', 'pending');
+      if (error) throw new Error(`Could not record failed customer payment: ${error.message}`);
+      return { found: true, status: 'rejected' };
+    }
+    if (deposit.status !== 'COMPLETED') {
+      await supabase.from('customer_orders')
+        .update({ provider_status: deposit.status })
+        .eq('id', customerOrder.id)
+        .eq('payment_status', 'pending');
+      return { found: true, status: 'pending' };
+    }
+
+    const payer = isRecord(deposit.payer) ? deposit.payer : null;
+    const accountDetails = payer && isRecord(payer.accountDetails) ? payer.accountDetails : null;
+    const providerPhone = accountDetails?.phoneNumber ?? accountDetails?.phoneNUmber;
+    if (
+      Number(deposit.amount) !== Number(customerOrder.total_amount) ||
+      deposit.currency !== customerOrder.currency ||
+      deposit.country !== 'RWA' ||
+      accountDetails?.provider !== customerOrder.mobile_provider ||
+      typeof providerPhone !== 'string' ||
+      normalizePhone(providerPhone) !== normalizePhone(String(customerOrder.payer_phone))
+    ) {
+      const { error } = await supabase
+        .from('customer_orders')
+        .update({
+          status: 'awaiting_payment',
+          payment_status: 'rejected',
+          provider_status: 'COMPLETED_MISMATCH',
+          stock_reserved_until: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+        })
+        .eq('id', customerOrder.id)
+        .eq('payment_status', 'pending');
+      if (error) throw new Error(`Could not record mismatched customer payment: ${error.message}`);
+      return { found: true, status: 'rejected' };
+    }
+
+    const { data: settled, error: settlementError } = await supabase.rpc('complete_customer_order_payment', {
+      p_order_id: customerOrder.id,
+      p_deposit_id: depositId,
+      p_amount: Number(deposit.amount),
+      p_currency: String(deposit.currency),
+      p_provider_transaction_id: String(deposit.providerTransactionId ?? ''),
+    });
+    if (settlementError) throw new Error(`Could not settle customer order payment: ${settlementError.message}`);
+    if (settled !== 'PAID' && settled !== 'ALREADY_PAID') {
+      throw new Error(`Customer order payment was not settled (result: ${String(settled)}).`);
+    }
+    return { found: true, status: 'paid' };
+  }
 
   const { data: payment, error: paymentError } = await supabase
     .from('payments')
@@ -297,6 +491,91 @@ export async function syncPawaPayPayment(depositId: string): Promise<{
     found: true,
     status: settlement === 'MISMATCH' ? 'rejected' : 'paid',
   };
+}
+
+export async function syncPawaPayPayout(payoutId: string): Promise<{ found: boolean; status?: string }> {
+  if (!supabase) throw new Error('Database not configured.');
+  const { data: payout, error } = await supabase
+    .from('shop_payout_requests')
+    .select('*')
+    .eq('payout_id', payoutId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load payout request: ${error.message}`);
+  if (!payout) return { found: false };
+  if (payout.status !== 'pending') return { found: true, status: payout.status };
+
+  const result = await requestPawaPay(`/v2/payouts/${encodeURIComponent(payoutId)}`);
+  if (!isRecord(result)) throw new Error('PawaPay returned an invalid payout status.');
+  if (result.status === 'NOT_FOUND') return { found: true, status: 'pending' };
+  if (result.status !== 'FOUND' || !isRecord(result.data)) {
+    throw new Error('PawaPay did not return this payout status.');
+  }
+
+  const payoutData = result.data;
+  const recipient = isRecord(payoutData.recipient) ? payoutData.recipient : null;
+  const accountDetails = recipient && isRecord(recipient.accountDetails) ? recipient.accountDetails : null;
+  if (
+    !accountDetails ||
+    payoutData.payoutId !== payoutId ||
+    Number(payoutData.amount) !== Number(payout.amount) ||
+    payoutData.currency !== 'RWF' ||
+    payoutData.country !== 'RWA' ||
+    accountDetails.provider !== payout.correspondent ||
+    typeof accountDetails.phoneNumber !== 'string' ||
+    normalizePhone(accountDetails.phoneNumber) !== normalizePhone(String(payout.phone_number))
+  ) {
+    console.error('PawaPay payout details did not match the recorded request', { payoutId });
+    const { error: updateError } = await supabase.rpc('complete_shop_payout', {
+      p_payout_id: payoutId,
+      p_status: 'pending',
+      p_provider_status: 'COMPLETED_MISMATCH',
+      p_provider_transaction_id: '',
+      p_failure_message: 'PawaPay payout details did not match the stored request.',
+    });
+    if (updateError) throw new Error(`Could not save payout mismatch: ${updateError.message}`);
+    return { found: true, status: 'pending' };
+  }
+
+  const isComplete = payoutData.status === 'COMPLETED';
+  const isFailed = payoutData.status === 'FAILED';
+  const { error: updateError } = await supabase.rpc('complete_shop_payout', {
+    p_payout_id: payoutId,
+    p_status: isComplete ? 'paid' : isFailed ? 'failed' : 'pending',
+    p_provider_status: String(payoutData.status),
+    p_provider_transaction_id: String(payoutData.providerTransactionId ?? ''),
+    p_failure_message: isRecord(payoutData.failureReason)
+      ? String(payoutData.failureReason.failureMessage ?? '')
+      : '',
+  });
+  if (updateError) throw new Error(`Could not update payout status: ${updateError.message}`);
+  return { found: true, status: isComplete ? 'paid' : isFailed ? 'failed' : 'pending' };
+}
+
+async function checkPawaPayCallbackStatus(
+  resource: 'checkouts' | 'refunds',
+  idField: 'checkoutId' | 'refundId',
+  id: string
+): Promise<{ found: boolean; status?: string }> {
+  const result = await requestPawaPay(`/v2/${resource}/${encodeURIComponent(id)}`);
+  if (!isRecord(result)) throw new Error(`PawaPay returned an invalid ${resource} callback status.`);
+  if (result.status === 'NOT_FOUND') return { found: false };
+  if (result.status !== 'FOUND' || !isRecord(result.data)) {
+    throw new Error(`PawaPay could not verify this ${resource} callback.`);
+  }
+
+  const transaction = result.data;
+  if (transaction[idField] !== id || typeof transaction.status !== 'string') {
+    throw new Error(`PawaPay returned a mismatched ${resource} callback.`);
+  }
+  return { found: true, status: transaction.status };
+}
+
+export async function checkPawaPayCheckoutCallback(checkoutId: string) {
+  return checkPawaPayCallbackStatus('checkouts', 'checkoutId', checkoutId);
+}
+
+export async function checkPawaPayRefundCallback(refundId: string) {
+  return checkPawaPayCallbackStatus('refunds', 'refundId', refundId);
 }
 
 export function isPawaPayProvider(value: unknown): value is PawaPayProvider {

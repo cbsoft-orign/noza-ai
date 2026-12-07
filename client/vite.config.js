@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom'],
+      include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom', 'jspdf'],
     },
     define: {
       'process.env.NEXT_PUBLIC_BACKEND_URL': JSON.stringify(

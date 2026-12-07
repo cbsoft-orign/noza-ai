@@ -16,7 +16,7 @@ services:
       - key: PAWAPAY_API_TOKEN
         sync: false
       - key: PAWAPAY_ENV
-        value: sandbox
+        value: production
       - key: GROQ_API_KEY
         sync: false
 

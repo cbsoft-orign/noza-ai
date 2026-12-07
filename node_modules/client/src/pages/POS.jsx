@@ -21,6 +21,7 @@ import { apiUrl } from '../api';
 import useGroqVoiceCommand from '../hooks/useGroqVoiceCommand';
 import { discreteProductUnits, formatUnitAmount, formatUnitLabel } from '../data/productUnits';
 import { getTranslations } from '../data/translations';
+import CustomerOrdersPanel from '../components/pos/CustomerOrdersPanel';
 
 function normalizeName(str) {
   return String(str || '')
@@ -42,6 +43,10 @@ export default function POS() {
   const [productSearch, setProductSearch] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [soldBy, setSoldBy] = useState('owner');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [mobileMoneyPhone, setMobileMoneyPhone] = useState('');
+  const [mobileProvider, setMobileProvider] = useState('MTN_MOMO_RWA');
+  const [pendingMobileTransactionId, setPendingMobileTransactionId] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [submittingSale, setSubmittingSale] = useState(false);
@@ -100,6 +105,43 @@ export default function POS() {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [whatsappLog]);
 
+  useEffect(() => {
+    if (!pendingMobileTransactionId) return undefined;
+    let active = true;
+    let timer;
+    const pollStatus = async () => {
+      try {
+        const response = await fetch(
+          apiUrl(`/api/sales/payment?id=${encodeURIComponent(pendingMobileTransactionId)}`),
+          { credentials: 'include', cache: 'no-store' }
+        );
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.message || 'Could not check mobile-money payment.');
+        if (!active) return;
+        if (data.status === 'paid') {
+          setSuccessMsg(lang === 'rw' ? 'Kwishyura kwemejwe kandi igurisha ryanditswe.' : 'Payment confirmed and sale recorded.');
+          setPendingMobileTransactionId('');
+          refreshShopData().catch((error) => console.error('Shop data refresh failed after mobile sale', error));
+          return;
+        }
+        if (data.status === 'rejected') {
+          setCheckoutError(lang === 'rw' ? 'Ubwishyu bwanze. Ongera ugerageze.' : 'Mobile-money payment was not completed. Try again.');
+          setPendingMobileTransactionId('');
+          refreshShopData().catch((error) => console.error('Shop data refresh failed after rejected mobile sale', error));
+          return;
+        }
+      } catch (error) {
+        if (active) setCheckoutError(error.message || 'Could not check mobile-money payment.');
+      }
+      if (active) timer = window.setTimeout(pollStatus, 5000);
+    };
+    pollStatus();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [pendingMobileTransactionId, lang, refreshShopData]);
+
   const showToast = (message, type = 'success') => {
     setFeedbackToast({ message, type });
     window.setTimeout(() => setFeedbackToast(null), 5000);
@@ -142,18 +184,43 @@ export default function POS() {
     setCheckoutError('');
     setSubmittingSale(true);
     try {
-      const recorded = await recordSale(product.id, saleQuantity, isOwner ? soldBy : 'worker');
-      if (recorded) {
-        setSuccessMsg(
-          t.pos.saleSuccess(
-            formatUnitAmount(saleQuantity, product.unit || 'piece', lang),
-            product.name || 'product'
-          )
-        );
-        // Reset quantity back to 1 for next sale
-        setQuantity(1);
-        setTimeout(() => setSuccessMsg(''), 4000);
+      if (paymentMethod === 'cash') {
+        const recorded = await recordSale(product.id, saleQuantity, isOwner ? soldBy : 'worker');
+        if (recorded) {
+          setSuccessMsg(
+            t.pos.saleSuccess(
+              formatUnitAmount(saleQuantity, product.unit || 'piece', lang),
+              product.name || 'product'
+            )
+          );
+          setQuantity(1);
+          setTimeout(() => setSuccessMsg(''), 4000);
+        }
+      } else {
+        if (!/^(\+?250|0)?7\d{8}$/.test(mobileMoneyPhone.replace(/[\s-]/g, ''))) {
+          setCheckoutError(lang === 'rw' ? 'Andika nomero ya telefoni yemewe.' : 'Enter a valid Rwanda mobile number.');
+          return;
+        }
+        const response = await fetch(apiUrl('/api/sales/payment'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            product_id: product.id,
+            quantity: saleQuantity,
+            phone: mobileMoneyPhone,
+            provider: mobileProvider,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.message || 'Could not start mobile-money payment.');
+        setPendingMobileTransactionId(data.transaction_id);
+        setSuccessMsg(lang === 'rw'
+          ? 'Emeza ubusabe bwo kwishyura kuri telefoni. Igurisha rizandikwa ubwishyu bumaze kwemezwa.'
+          : 'Approve the payment request on the phone. The sale will be recorded after payment is verified.');
       }
+    } catch (error) {
+      setCheckoutError(error.message || 'Could not complete the sale.');
     } finally {
       setSubmittingSale(false);
     }
@@ -415,6 +482,8 @@ export default function POS() {
           </p>
         </div>
       </div>
+
+      <CustomerOrdersPanel />
 
       {/* Notifications */}
       {successMsg && (
@@ -699,6 +768,52 @@ export default function POS() {
                   <option value="worker">{t.common.worker}</option>
                 </select>
               </div>}
+
+              <fieldset className="space-y-2">
+                <legend className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                  {lang === 'rw' ? 'Uburyo bwo kwishyura' : 'Payment method'}
+                </legend>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {[
+                    ['cash', lang === 'rw' ? 'Amafaranga' : 'Cash'],
+                    ['mtn_momo', 'MTN MoMo'],
+                    ['airtel_money', 'Airtel Money'],
+                  ].map(([value, label]) => (
+                    <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                      paymentMethod === value ? 'border-[#08D9C0] bg-[#08D9C0]/10 text-[#087E73]' : dark ? 'border-[#202829]' : 'border-slate-200'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="pos-payment-method"
+                        value={value}
+                        checked={paymentMethod === value}
+                        onChange={() => {
+                          setPaymentMethod(value);
+                          if (value === 'mtn_momo') setMobileProvider('MTN_MOMO_RWA');
+                          if (value === 'airtel_money') setMobileProvider('AIRTEL_RWA');
+                        }}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {paymentMethod !== 'cash' && (
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={mobileMoneyPhone}
+                    onChange={(event) => setMobileMoneyPhone(event.target.value)}
+                    required
+                    maxLength={20}
+                    placeholder={lang === 'rw' ? 'Nomero ya telefoni y’umukiriya' : 'Customer mobile-money number'}
+                    aria-label={lang === 'rw' ? 'Nomero ya telefoni y’umukiriya' : 'Customer mobile-money number'}
+                    className={`w-full rounded-xl px-3.5 py-3 text-sm border ${
+                      dark ? 'bg-[#07090A] border-[#202829] text-white placeholder:text-slate-500' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    }`}
+                  />
+                )}
+              </fieldset>
 
               {/* Order Calculation Preview Card */}
               {isOwner && selectedProduct && (

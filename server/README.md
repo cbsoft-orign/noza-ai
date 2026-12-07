@@ -40,8 +40,9 @@ Shop owners can request plan payments through the Rwanda providers enabled on th
 
 1. Apply `supabase/migrations/20261202_pawapay_payments.sql` to the Supabase database. It adds provider metadata and the transactional, idempotent plan-settlement function.
 2. Set `PAWAPAY_API_TOKEN` on the backend only. Set `PAWAPAY_ENV=sandbox` for testing; use `production` only with a production PawaPay token and after the merchant account and Rwanda deposit providers are enabled. Keep PawaPay's “Only accept signed requests” option disabled unless signed-request support has been configured. Never expose the token to the client.
-3. Configure the PawaPay deposit callback URL as `https://<your-backend-host>/api/payments/pawapay/callback`. The callback is only a reconciliation trigger; the backend independently checks the deposit using its API token.
-4. Confirm the provider list in Billing, then test a deposit in PawaPay sandbox. Sandbox skips the real customer PIN prompt. Live collections require a production account and working provider configuration.
+3. Configure `https://<your-backend-host>/api/payments/pawapay/callback` as the callback URL. It accepts deposit, checkout, refund, and payout callbacks, identifies the operation from its ID, and verifies the final status with PawaPay's API before acknowledging it. If the dashboard has separate callback fields, you can instead use `/api/payments/pawapay/callback` for deposits, `/api/payments/pawapay/checkout-callback` for checkouts, `/api/payments/pawapay/refund-callback` for refunds, and `/api/payments/pawapay/payout-callback` for payouts.
+4. This app currently initiates direct deposits and payouts; it does not initiate PawaPay Checkouts or Refunds. Their callback endpoints verify provider status but do not update a shop order/refund ledger. Do not configure Checkout or Refund callbacks expecting those flows to be recorded in the shop.
+5. Confirm the provider list in Billing, then test a deposit in PawaPay sandbox. Sandbox skips the real customer PIN prompt. Live collections require a production account and working provider configuration.
 
 The old manual payment-review flow remains available for legacy/admin-recorded payments. PawaPay deposits cannot be manually approved; only provider-confirmed completion can activate their plan.
 

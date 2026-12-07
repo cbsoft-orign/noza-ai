@@ -5,6 +5,7 @@ import DashboardLayout from './components/layout/DashboardLayout';
 import AdminLayout from './components/admin/AdminLayout';
 
 const Landing = lazy(() => import('./pages/Landing'));
+const CustomerShop = lazy(() => import('./pages/CustomerShop'));
 const SignIn = lazy(() => import('./pages/SignIn'));
 const SignUp = lazy(() => import('./pages/SignUp'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -87,6 +88,7 @@ export default function App() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<Landing />} />
+              <Route path="/shop/:shopId" element={<CustomerShop />} />
               <Route path="/signin" element={<SignIn />} />
               <Route path="/signup" element={<SignUp />} />
 

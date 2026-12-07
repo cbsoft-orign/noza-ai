@@ -438,26 +438,34 @@ async function handleVoiceCommandPost(
           return NextResponse.json({ ok: false, message: `Stock ntihagije. Hasigaye ${formatUnitAmount(Number(product.quantity), product.unit)}.` }, { status: 409 });
         }
         const profit = command.quantity * (Number(product.selling_price) - Number(product.buying_price));
-        const { error: stockError } = await supabase.from('products')
-          .update({ quantity: Number(product.quantity) - command.quantity })
-          .eq('id', product.id)
-          .eq('shop_id', session.shopId);
-        if (stockError) return NextResponse.json({ ok: false, message: stockError.message }, { status: 500 });
-        const { error: saleError } = await supabase.from('sales').insert({
-          shop_id: session.shopId,
-          product_id: product.id,
-          quantity_sold: command.quantity,
-          selling_price_at_time: product.selling_price,
-          buying_price_at_time: product.buying_price,
-          profit,
-          sold_by: 'owner',
+        const { data: saleId, error: saleError } = await supabase.rpc('record_shop_cash_sale', {
+          p_shop_id: session.shopId,
+          p_product_id: product.id,
+          p_quantity: command.quantity,
+          p_sold_by: 'owner',
         });
-        if (saleError) return NextResponse.json({ ok: false, message: saleError.message }, { status: 500 });
+        if (saleError) {
+          console.error('Voice cash sale could not be recorded', saleError);
+          return NextResponse.json({ ok: false, message: 'Ntibyashobotse kwandika iri gurisha.' }, { status: 500 });
+        }
+        if (!saleId) {
+          return NextResponse.json({ ok: false, message: 'Stock ntihagije cyangwa yabitsewe ubwishyu butegereje.' }, { status: 409 });
+        }
+        const { data: updatedProduct, error: productRefreshError } = await supabase
+          .from('products')
+          .select('quantity')
+          .eq('id', product.id)
+          .eq('shop_id', session.shopId)
+          .single();
+        if (productRefreshError) {
+          console.error('Voice sale recorded but stock refresh failed', productRefreshError);
+          return NextResponse.json({ ok: false, message: 'Igurisha ryaranditswe ariko stock ntiyashoboye kuvugururwa.' }, { status: 500 });
+        }
         return NextResponse.json({
           ok: true,
           intent: command.kind,
           transcript: text,
-          response: `Byagurishijwe: ${formatUnitAmount(command.quantity, product.unit)} bya ${product.name}. Asigaye: ${formatUnitAmount(Number(product.quantity) - command.quantity, product.unit)}. Inyungu: ${profit.toLocaleString()} RWF.`,
+          response: `Byagurishijwe: ${formatUnitAmount(command.quantity, product.unit)} bya ${product.name}. Asigaye: ${formatUnitAmount(Number(updatedProduct.quantity), product.unit)}. Inyungu: ${profit.toLocaleString()} RWF.`,
         });
       }
 

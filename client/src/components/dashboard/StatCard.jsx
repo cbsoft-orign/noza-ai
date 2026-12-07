@@ -1,4 +1,4 @@
-import { Package, ShoppingCart, Users, TrendingUp, DollarSign } from 'lucide-react';
+import { Package, ShoppingCart, Users, TrendingUp, DollarSign, Smartphone } from 'lucide-react';
 import { useApp } from '../../context/useApp';
 
 const iconMap = {
@@ -6,6 +6,7 @@ const iconMap = {
   ShoppingCart,
   Users,
   DollarSign,
+  Smartphone,
   TrendingUp,
 };
 
