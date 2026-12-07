@@ -137,15 +137,27 @@ export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 
   return [...providers].map((provider) => ({ provider, name: providerNames[provider] }));
 }
 
-export async function predictPawaPayProvider(phoneNumber: string): Promise<string> {
+export async function predictPawaPayRecipient(phoneNumber: string): Promise<{ phoneNumber: string; provider: string }> {
   const result = await requestPawaPay('/v2/predict-provider', {
     method: 'POST',
     body: JSON.stringify({ phoneNumber }),
   });
-  if (!isRecord(result) || result.country !== 'RWA' || typeof result.phoneNumber !== 'string') {
+  if (
+    !isRecord(result) ||
+    result.country !== 'RWA' ||
+    typeof result.phoneNumber !== 'string' ||
+    typeof result.provider !== 'string'
+  ) {
     throw new Error('PawaPay could not validate this Rwanda mobile number.');
   }
-  return normalizePhone(result.phoneNumber);
+  return {
+    phoneNumber: normalizePhone(result.phoneNumber),
+    provider: result.provider,
+  };
+}
+
+export async function predictPawaPayProvider(phoneNumber: string): Promise<string> {
+  return (await predictPawaPayRecipient(phoneNumber)).phoneNumber;
 }
 
 export async function createPawaPayDeposit(input: {

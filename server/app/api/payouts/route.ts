@@ -7,7 +7,7 @@ import {
   getPawaPayResponseStatus,
   isPawaPayProvider,
   PawaPayApiError,
-  predictPawaPayProvider,
+  predictPawaPayRecipient,
   syncPawaPayPayout,
 } from '@/lib/pawapay';
 import { normalizePhone } from '@/lib/store';
@@ -102,8 +102,10 @@ export async function POST(request: NextRequest) {
   if (!/^2507\d{8}$/.test(phone)) return errorResponse('The registered owner phone number is invalid.', 409);
 
   try {
-    const provider = await predictPawaPayProvider(phone);
-    if (!isPawaPayProvider(provider)) return errorResponse('PawaPay could not identify the owner mobile-money provider.', 422);
+    const recipient = await predictPawaPayRecipient(phone);
+    if (recipient.phoneNumber !== phone) return errorResponse('PawaPay could not validate the registered owner phone number.', 422);
+    if (!isPawaPayProvider(recipient.provider)) return errorResponse('PawaPay could not identify the owner mobile-money provider.', 422);
+    const provider = recipient.provider;
     const providers = await getPawaPayProviders('PAYOUT');
     if (!providers.some((item) => item.provider === provider)) {
       return errorResponse('PawaPay payouts are not enabled for the owner’s mobile-money provider.', 503);
