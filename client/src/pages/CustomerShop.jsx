@@ -147,6 +147,8 @@ export default function CustomerShop() {
         choosePayment: 'Uburyo bwo kwishyura',
         paymentWaiting: 'Emeza ubusabe bwo kwishyura kuri telefoni yawe.',
         paymentChecking: 'Turimo kugenzura niba ubusabe bwo kwishyura bwoherejwe. Komeza kuri uru rupapuro.',
+        paymentFailed: 'Uburyo bwo kwishyura kuri telefoni ntibwashoboye kwishyura. Ongera ugenzure konti ya mobile money ugerageze nanone, cyangwa ubaze iduka.',
+        retryPayment: 'Ongera ugerageze kwishyura',
         paymentReceived: 'Kwishyura kwemejwe. Tegereza umukozi urangize igurisha.',
         pay: 'Ishyura ubu',
         approvePayment: 'Emeza ubwishyu',
@@ -184,6 +186,8 @@ export default function CustomerShop() {
         choosePayment: 'Payment method',
         paymentWaiting: 'Approve the payment request on your phone.',
         paymentChecking: 'We are checking whether PawaPay sent the request. Keep this page open; do not start another payment yet.',
+        paymentFailed: 'The mobile-money provider could not process this payment. Check the wallet and try again, or contact the shop.',
+        retryPayment: 'Try mobile payment again',
         paymentReceived: 'Payment verified. Waiting for shop staff to complete the sale.',
         pay: 'Pay now',
         approvePayment: 'Approve payment',
@@ -409,7 +413,9 @@ export default function CustomerShop() {
                 : orderStatus === 'rejected'
                   ? text.rejected
                   : orderStatus === 'awaiting_payment'
-                    ? text.stockApproved
+                    ? ['FAILED', 'REJECTED'].includes(providerStatus)
+                      ? text.paymentFailed
+                      : text.stockApproved
                     : orderStatus === 'payment_pending'
                       ? ['ACCEPTED', 'DUPLICATE_IGNORED', 'PROCESSING', 'IN_RECONCILIATION'].includes(providerStatus)
                         ? text.paymentWaiting
@@ -460,7 +466,7 @@ export default function CustomerShop() {
                 className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] px-5 py-3 text-sm font-bold text-black hover:opacity-90 disabled:opacity-60"
               >
                 {startingPayment ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                {startingPayment ? text.approvePayment : text.pay}
+                {startingPayment ? text.approvePayment : ['FAILED', 'REJECTED'].includes(providerStatus) ? text.retryPayment : text.pay}
               </button>
             )}
             {receiptError && <p role="alert" className="mx-auto mt-4 max-w-md text-sm text-rose-500">{receiptError}</p>}
