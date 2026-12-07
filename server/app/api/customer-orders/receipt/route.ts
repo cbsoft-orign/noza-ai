@@ -147,6 +147,10 @@ export async function POST(request: NextRequest) {
   try {
     const activeProviders = await getPawaPayProviders('DEPOSIT');
     if (!activeProviders.some((item) => item.provider === order.mobile_provider)) {
+      console.warn('Requested customer order provider is absent from PawaPay active configuration', {
+        requestedProvider: order.mobile_provider,
+        configuredProviders: activeProviders.map((item) => item.provider),
+      });
       return noStoreJson({ ok: false, message: 'This mobile-money provider is not enabled for Rwanda on this PawaPay account.' }, 503);
     }
     const payerPhone = await predictPawaPayProvider(String(order.payer_phone));

@@ -75,18 +75,30 @@ async function requestPawaPay(path: string, init: RequestInit = {}): Promise<unk
   }
 }
 
+function isAvailableOperationConfiguration(configuration: unknown): boolean {
+  if (!isRecord(configuration)) return false;
+  return configuration.status === undefined ||
+    configuration.status === 'OPERATIONAL' ||
+    configuration.status === 'DELAYED';
+}
+
 function isOperationConfigured(
-  operation: unknown,
+  operationTypes: unknown,
   operationType: 'DEPOSIT' | 'PAYOUT'
 ): boolean {
-  if (!isRecord(operation)) return false;
-  const configuration = isRecord(operation[operationType])
-    ? operation[operationType]
-    : operation.operationType === operationType
-      ? operation
-      : null;
-  if (!configuration) return false;
-  return typeof configuration.status !== 'string' || configuration.status === 'OPERATIONAL';
+  if (isRecord(operationTypes)) {
+    return isAvailableOperationConfiguration(operationTypes[operationType]);
+  }
+  if (!Array.isArray(operationTypes)) return false;
+  return operationTypes.some((operation) => {
+    if (!isRecord(operation)) return false;
+    const configuration = isRecord(operation[operationType])
+      ? operation[operationType]
+      : operation.operationType === operationType
+        ? operation
+        : null;
+    return isAvailableOperationConfiguration(configuration);
+  });
 }
 
 export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 'DEPOSIT'): Promise<Array<{ provider: PawaPayProvider; name: string }>> {
@@ -113,10 +125,10 @@ export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 
     if (provider !== 'MTN_MOMO_RWA' && provider !== 'AIRTEL_RWA') continue;
 
     const supportsOperation = item.currencies.some((currency) => {
-      if (!isRecord(currency) || currency.currency !== 'RWF' || !Array.isArray(currency.operationTypes)) {
+      if (!isRecord(currency) || currency.currency !== 'RWF') {
         return false;
       }
-      return currency.operationTypes.some((operation) => isOperationConfigured(operation, operationType));
+      return isOperationConfigured(currency.operationTypes, operationType);
     });
 
     if (supportsOperation) providers.add(provider);
