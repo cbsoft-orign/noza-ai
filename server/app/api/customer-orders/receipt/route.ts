@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
         .eq('id', order.id)
         .eq('provider_deposit_id', depositId);
       if (statusError) throw new Error(`Could not save accepted customer payment: ${statusError.message}`);
-      return noStoreJson({ ok: true, status: 'payment_pending' }, 202);
+      return noStoreJson({ ok: true, status: 'payment_pending', provider_status: String(response.status) }, 202);
     } catch (error) {
       if (
         error instanceof PawaPayApiError &&
@@ -223,7 +223,12 @@ export async function POST(request: NextRequest) {
         return noStoreJson({ ok: false, message }, 422);
       }
       console.error('PawaPay customer payment initiation could not be confirmed', error);
-      return noStoreJson({ ok: true, status: 'payment_pending', message: 'Payment request status is being checked.' }, 202);
+      return noStoreJson({
+        ok: true,
+        status: 'payment_pending',
+        provider_status: 'INITIATING',
+        message: 'Payment request status is being checked.',
+      }, 202);
     }
   } catch (error) {
     console.error('Customer order PawaPay initialization failed', error);

@@ -24,6 +24,7 @@ export default function CustomerShop() {
   const [submitted, setSubmitted] = useState(false);
   const [orderAccessToken, setOrderAccessToken] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
+  const [providerStatus, setProviderStatus] = useState('');
   const [invoice, setInvoice] = useState(null);
   const [receiptError, setReceiptError] = useState('');
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
@@ -54,6 +55,7 @@ export default function CustomerShop() {
   useEffect(() => {
     setOrderAccessToken('');
     setOrderStatus('');
+    setProviderStatus('');
     setInvoice(null);
     setReceiptError('');
     if (!shopId) return;
@@ -85,6 +87,7 @@ export default function CustomerShop() {
         if (!active) return;
         setReceiptError('');
         setOrderStatus(data.status);
+        setProviderStatus(data.provider_status || '');
         if (data.status === 'confirmed') setInvoice(data.invoice);
         if (['pending', 'awaiting_payment', 'payment_pending', 'payment_received'].includes(data.status)) {
           timer = setTimeout(checkOrder, 5000);
@@ -143,6 +146,7 @@ export default function CustomerShop() {
         phone: 'Nomero ya telefoni yo kwishyura',
         choosePayment: 'Uburyo bwo kwishyura',
         paymentWaiting: 'Emeza ubusabe bwo kwishyura kuri telefoni yawe.',
+        paymentChecking: 'Turimo kugenzura niba ubusabe bwo kwishyura bwoherejwe. Komeza kuri uru rupapuro.',
         paymentReceived: 'Kwishyura kwemejwe. Tegereza umukozi urangize igurisha.',
         pay: 'Ishyura ubu',
         approvePayment: 'Emeza ubwishyu',
@@ -179,6 +183,7 @@ export default function CustomerShop() {
         phone: 'Mobile-money phone number',
         choosePayment: 'Payment method',
         paymentWaiting: 'Approve the payment request on your phone.',
+        paymentChecking: 'We are checking whether PawaPay sent the request. Keep this page open; do not start another payment yet.',
         paymentReceived: 'Payment verified. Waiting for shop staff to complete the sale.',
         pay: 'Pay now',
         approvePayment: 'Approve payment',
@@ -259,6 +264,7 @@ export default function CustomerShop() {
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message || text.paymentError);
       setOrderStatus(data.status || 'payment_pending');
+      setProviderStatus(data.provider_status || '');
     } catch (error) {
       setReceiptError(error.message || text.paymentError);
     } finally {
@@ -405,7 +411,9 @@ export default function CustomerShop() {
                   : orderStatus === 'awaiting_payment'
                     ? text.stockApproved
                     : orderStatus === 'payment_pending'
-                      ? text.paymentWaiting
+                      ? ['ACCEPTED', 'DUPLICATE_IGNORED', 'PROCESSING', 'IN_RECONCILIATION'].includes(providerStatus)
+                        ? text.paymentWaiting
+                        : text.paymentChecking
                       : orderStatus === 'payment_received'
                         ? text.paymentReceived
                         : text.pending}

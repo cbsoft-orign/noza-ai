@@ -312,7 +312,7 @@ export async function syncPawaPayPayment(depositId: string): Promise<{
 
   const { data: customerOrder, error: customerOrderError } = await supabase
     .from('customer_orders')
-    .select('id, shop_id, total_amount, status, payment_status, payment_method, payer_phone, mobile_provider, currency, provider_deposit_id')
+    .select('id, shop_id, total_amount, status, payment_status, payment_method, payer_phone, mobile_provider, currency, provider_deposit_id, provider_status')
     .eq('provider_deposit_id', depositId)
     .maybeSingle();
   if (customerOrderError) throw new Error(`Could not load customer order payment: ${customerOrderError.message}`);
@@ -323,7 +323,68 @@ export async function syncPawaPayPayment(depositId: string): Promise<{
 
     const result = await requestPawaPay(`/v2/deposits/${encodeURIComponent(depositId)}`);
     if (!isRecord(result)) throw new Error('PawaPay returned an invalid deposit status.');
-    if (result.status === 'NOT_FOUND') return { found: true, status: 'pending' };
+    if (result.status === 'NOT_FOUND') {
+      if (customerOrder.provider_status !== 'INITIATING') {
+        return { found: true, status: 'pending' };
+      }
+      if (
+        !isPawaPayProvider(customerOrder.mobile_provider) ||
+        !/^2507\d{8}$/.test(String(customerOrder.payer_phone ?? ''))
+      ) {
+        throw new Error('Pending customer order is missing valid payment details.');
+      }
+
+      let retry: unknown;
+      try {
+        retry = await createPawaPayDeposit({
+          depositId,
+          amount: Number(customerOrder.total_amount),
+          phoneNumber: String(customerOrder.payer_phone),
+          provider: customerOrder.mobile_provider,
+        });
+      } catch (error) {
+        if (!(error instanceof PawaPayApiError) || getPawaPayResponseStatus(error.responseBody) !== 'REJECTED') {
+          throw error;
+        }
+        retry = error.responseBody;
+      }
+
+      if (isRecord(retry) && retry.status === 'REJECTED') {
+        const { error } = await supabase
+          .from('customer_orders')
+          .update({
+            status: 'awaiting_payment',
+            payment_status: 'rejected',
+            provider_status: 'REJECTED',
+            stock_reserved_until: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+          })
+          .eq('id', customerOrder.id)
+          .eq('provider_deposit_id', depositId)
+          .eq('status', 'payment_pending')
+          .eq('payment_status', 'pending');
+        if (error) throw new Error(`Could not record rejected customer payment retry: ${error.message}`);
+        return { found: true, status: 'rejected' };
+      }
+
+      if (
+        !isRecord(retry) ||
+        retry.depositId !== depositId ||
+        (retry.status !== 'ACCEPTED' && retry.status !== 'DUPLICATE_IGNORED')
+      ) {
+        throw new Error('PawaPay returned an invalid customer payment retry response.');
+      }
+      const { error: retryStatusError } = await supabase
+        .from('customer_orders')
+        .update({ provider_status: String(retry.status) })
+        .eq('id', customerOrder.id)
+        .eq('provider_deposit_id', depositId)
+        .eq('status', 'payment_pending')
+        .eq('payment_status', 'pending');
+      if (retryStatusError) {
+        throw new Error(`Could not save retried customer payment status: ${retryStatusError.message}`);
+      }
+      return { found: true, status: 'pending' };
+    }
     if (result.status !== 'FOUND' || !isRecord(result.data)) {
       throw new Error('PawaPay did not return this customer payment status.');
     }
@@ -347,10 +408,11 @@ export async function syncPawaPayPayment(depositId: string): Promise<{
       return { found: true, status: 'rejected' };
     }
     if (deposit.status !== 'COMPLETED') {
-      await supabase.from('customer_orders')
+      const { error } = await supabase.from('customer_orders')
         .update({ provider_status: deposit.status })
         .eq('id', customerOrder.id)
         .eq('payment_status', 'pending');
+      if (error) throw new Error(`Could not update customer payment status: ${error.message}`);
       return { found: true, status: 'pending' };
     }
 
