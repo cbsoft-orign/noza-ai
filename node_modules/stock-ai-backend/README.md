@@ -16,9 +16,11 @@ Minimal Next.js 14 backend for a WhatsApp + voice stock manager for Rwanda.
 5. PawaPay mobile-money deposits and plan gating
 
 ## Shop worker access
-Shop owners add workers from Team using each worker's Rwandan mobile number. Workers sign in with that registered number on the normal sign-in screen and can use the dashboard, inventory view, and POS checkout. Worker accounts cannot access reports, profit or purchase-cost details, billing, shop settings, team management, product/stock changes, or voice commands; these restrictions are enforced by the API as well as the client.
+Shop owners add workers from Team using the worker's name, email, Rwandan mobile number, and an initial password. Owners and workers can sign in with either their registered phone number or email and password. Password reset links are sent to the registered email address. Worker accounts cannot access reports, profit or purchase-cost details, billing, shop settings, team management, product/stock changes, or voice commands; these restrictions are enforced by the API as well as the client.
 
-Sign-in currently uses phone numbers without a password or PIN, for both owners and workers.
+For an existing Supabase database, apply `supabase/migrations/20261207_shop_user_passwords.sql` followed by `supabase/migrations/20261207_shop_user_email_password_reset.sql`. Configure `APP_URL` as the frontend origin and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` on the backend to enable password reset emails. Use HTTPS for `APP_URL` in production.
+
+Existing owner and worker accounts need a unique email address and password credentials provisioned through a trusted process before email login and password recovery are available to them.
 
 ## Local setup
 1. Copy `.env.example` to `.env.local`

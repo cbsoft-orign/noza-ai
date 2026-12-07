@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { normalizePhone } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
+import { hashShopPassword } from '@/lib/shop-password';
+import { isValidShopEmail, normalizeShopEmail } from '@/lib/shop-email';
 import {
   forbiddenForWorkersResponse,
   isShopOwner,
@@ -15,7 +17,7 @@ export async function GET(request: NextRequest) {
 
   const { data: workers, error } = await supabase
     .from('users')
-    .select('id, name, phone, role')
+    .select('id, name, phone, email, role')
     .eq('shop_id', session.shopId)
     .eq('role', 'worker')
     .order('name');
@@ -33,11 +35,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const name = String(body.name ?? '').trim();
     const phone = normalizePhone(String(body.phone ?? ''));
-    if (!name || !phone) {
-      return NextResponse.json({ ok: false, message: 'Worker name and phone are required.' }, { status: 400 });
+    const email = normalizeShopEmail(String(body.email ?? ''));
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!name || !phone || !email || !password) {
+      return NextResponse.json({ ok: false, message: 'Worker name, email, phone number, and password are required.' }, { status: 400 });
     }
+    if (!isValidShopEmail(email)) return NextResponse.json({ ok: false, message: 'Enter a valid email address.' }, { status: 400 });
     if (!/^2507\d{8}$/.test(phone)) {
       return NextResponse.json({ ok: false, message: 'Enter a valid Rwandan mobile phone number.' }, { status: 400 });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return NextResponse.json({ ok: false, message: 'Password must be between 8 and 128 characters.' }, { status: 400 });
     }
 
     const { data: shop, error: shopError } = await supabase
@@ -60,11 +68,18 @@ export async function POST(request: NextRequest) {
     if (existingUsers?.length || existingShop) {
       return NextResponse.json({ ok: false, message: 'This phone number is already registered.' }, { status: 409 });
     }
+    const { data: existingEmail, error: emailLookupError } = await supabase
+      .from('users')
+      .select('id')
+      .eq('email', email)
+      .maybeSingle();
+    if (emailLookupError) return NextResponse.json({ ok: false, message: emailLookupError.message }, { status: 500 });
+    if (existingEmail) return NextResponse.json({ ok: false, message: 'This email address is already registered.' }, { status: 409 });
 
     const { data: worker, error } = await supabase
       .from('users')
-      .insert({ shop_id: session.shopId, name, phone, role: 'worker' })
-      .select('id, name, phone, role')
+      .insert({ shop_id: session.shopId, name, phone, email, role: 'worker', ...hashShopPassword(password) })
+      .select('id, name, phone, email, role')
       .single();
     if (error || !worker) {
       return NextResponse.json({ ok: false, message: error?.message ?? 'Could not create worker.' }, { status: 500 });

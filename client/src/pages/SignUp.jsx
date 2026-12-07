@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Store, MapPin, Phone, User, ArrowRight, CheckCircle2, Sun, Moon } from 'lucide-react';
+import { Store, MapPin, Phone, User, Mail, Lock, ArrowRight, CheckCircle2, Sun, Moon } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
@@ -15,6 +15,8 @@ export default function SignUp() {
   const [shopName, setShopName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [village, setVillage] = useState('Nyabugogo');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -28,7 +30,7 @@ export default function SignUp() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: shopName, phone, village, ownerName }),
+        body: JSON.stringify({ name: shopName, phone, email, village, ownerName, password }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -133,6 +135,28 @@ export default function SignUp() {
             </div>
 
             <div>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                {t.auth.emailLabel}
+              </label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={t.auth.emailPlaceholder}
+                  autoComplete="email"
+                  maxLength={254}
+                  className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                  }`}
+                  required
+                />
+              </div>
+              <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.emailHint}</p>
+            </div>
+
+            <div>
               <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.villageLabel}</label>
               <div className="relative">
                 <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -149,6 +173,29 @@ export default function SignUp() {
                 </select>
               </div>
             </div>
+          </div>
+
+          <div>
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+              {t.auth.passwordLabel}
+            </label>
+            <div className="relative">
+              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t.auth.passwordPlaceholder}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={128}
+                className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                  dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                }`}
+                required
+              />
+            </div>
+            <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.passwordHint}</p>
           </div>
 
           <div className={`p-4 rounded-xl border flex items-start gap-3 ${dark ? 'bg-[#0c1112] border-[#202829]' : 'bg-teal-50/60 border-teal-100'}`}>

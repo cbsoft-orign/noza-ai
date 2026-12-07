@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   const { data: user, error: userError } = await supabase
     .from('users')
-    .select('*')
+    .select('id, shop_id, phone, role, name, email')
     .eq('shop_id', shop.id)
     .eq('phone', session.phone)
     .maybeSingle();

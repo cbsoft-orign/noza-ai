@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { db, normalizePhone } from '@/lib/store';
 import { getPlanByTier } from '@/lib/plans';
 import { supabase } from '@/lib/supabase';
+import { hashShopPassword } from '@/lib/shop-password';
+import { isValidShopEmail, normalizeShopEmail } from '@/lib/shop-email';
 import {
   readShopSession,
   createShopSession,
@@ -67,7 +69,7 @@ export async function GET(request: NextRequest) {
   });
   const { data: user, error: userError } = await supabase
     .from('users')
-    .select('*')
+    .select('id, shop_id, phone, role, name, email')
     .eq('shop_id', shop.id)
     .eq('phone', auth.phone)
     .maybeSingle();
@@ -92,47 +94,76 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const phone = normalizePhone(String(body.phone ?? ''));
-    if (!phone) return NextResponse.json({ ok: false, message: 'Phone required' }, { status: 400 });
+    const email = normalizeShopEmail(String(body.email ?? ''));
+    const name = String(body.name ?? '').trim();
+    const ownerName = String(body.ownerName ?? '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const village = String(body.village ?? 'Nyabugogo');
+    if (!phone || !name || !ownerName || !password || !email) {
+      return NextResponse.json({ ok: false, message: 'Shop name, owner name, email, phone number, and password are required.' }, { status: 400 });
+    }
+    if (!isValidShopEmail(email)) return NextResponse.json({ ok: false, message: 'Enter a valid email address.' }, { status: 400 });
+    if (!/^2507\d{8}$/.test(phone)) {
+      return NextResponse.json({ ok: false, message: 'Enter a valid Rwandan mobile phone number.' }, { status: 400 });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return NextResponse.json({ ok: false, message: 'Password must be between 8 and 128 characters.' }, { status: 400 });
+    }
 
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
-    const { data: existing } = await supabase.from('shops').select('*').eq('phone', phone).maybeSingle();
+    const { data: existing, error: existingError } = await supabase.from('shops').select('id').eq('phone', phone).maybeSingle();
+    if (existingError) return NextResponse.json({ ok: false, message: existingError.message }, { status: 500 });
     if (existing) {
-      if (getEffectiveShopStatus(existing) === 'suspended') {
-        return suspendedShopResponse(existing);
-      }
-      const response = NextResponse.json({
-        ok: true,
-        shop: existing,
-        user: { id: 'user-1', name: String(body.ownerName ?? 'Shop Owner'), role: 'owner', phone },
-      });
-      response.cookies.set(shopSessionCookie(createShopSession(existing.id, existing.phone)));
-      return response;
+      return NextResponse.json({ ok: false, message: 'A shop with this phone number already exists. Please sign in.' }, { status: 409 });
     }
+    const { data: existingUser, error: existingUserError } = await supabase
+      .from('users')
+      .select('id')
+      .eq('phone', phone)
+      .maybeSingle();
+    if (existingUserError) return NextResponse.json({ ok: false, message: existingUserError.message }, { status: 500 });
+    if (existingUser) {
+      return NextResponse.json({ ok: false, message: 'This phone number is already registered to a staff account.' }, { status: 409 });
+    }
+    const { data: existingEmail, error: emailLookupError } = await supabase
+      .from('users')
+      .select('id')
+      .eq('email', email)
+      .maybeSingle();
+    if (emailLookupError) return NextResponse.json({ ok: false, message: emailLookupError.message }, { status: 500 });
+    if (existingEmail) return NextResponse.json({ ok: false, message: 'This email address is already registered.' }, { status: 409 });
 
     const freePlan = await getPlanByTier('free');
     const { data: shop, error } = await supabase.from('shops').insert({
       phone,
-      name: String(body.name ?? 'New Shop'),
-      village: String(body.village ?? 'Nyabugogo'),
+      name,
+      village,
       plan: 'free',
       credits: freePlan.credits,
     }).select('*').single();
     if (error || !shop) return NextResponse.json({ ok: false, message: error?.message ?? 'Could not create shop' }, { status: 500 });
 
-    const { data: user } = await supabase.from('users').insert({
+    const { data: user, error: userError } = await supabase.from('users').insert({
       shop_id: shop.id,
       phone,
+      email,
       role: 'owner',
-      name: String(body.ownerName ?? 'Shop Owner'),
-    }).select('*').single();
+      name: ownerName,
+      ...hashShopPassword(password),
+    }).select('id, shop_id, phone, role, name, email').single();
+    if (userError || !user) {
+      const { error: cleanupError } = await supabase.from('shops').delete().eq('id', shop.id);
+      if (cleanupError) console.error('Could not remove shop after owner account creation failed', cleanupError);
+      return NextResponse.json({ ok: false, message: userError?.message ?? 'Could not create owner account.' }, { status: 500 });
+    }
 
     const response = NextResponse.json({
       ok: true,
       shop,
-      user: user ?? { id: '', shop_id: shop.id, phone, role: 'owner', name: String(body.ownerName ?? 'Shop Owner') },
+      user,
       status: 'created',
     }, { status: 201 });
-    response.cookies.set(shopSessionCookie(createShopSession(shop.id, shop.phone)));
+    response.cookies.set(shopSessionCookie(createShopSession(shop.id, shop.phone, 'owner', user.id)));
     return response;
   } catch (error) {
     console.error('Shop route failed', error);

@@ -10,6 +10,7 @@ type ShopSession = {
   shopId: string;
   phone: string;
   expiresAt: number;
+  authVersion: 2;
   role?: 'owner' | 'worker';
   userId?: string;
 };
@@ -28,6 +29,7 @@ export function createShopSession(shopId: string, phone: string, role: 'owner' |
     phone,
     role,
     userId,
+    authVersion: 2,
     expiresAt: Date.now() + SESSION_TTL_MS,
   })).toString('base64url');
   const signature = createHmac('sha256', sessionSecret).update(payload).digest('base64url');
@@ -54,7 +56,7 @@ export function readShopSession(request: NextRequest): ShopSession | null {
 
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString()) as ShopSession;
-    if (!session.shopId || !session.phone || session.expiresAt <= Date.now()) return null;
+    if (!session.shopId || !session.phone || session.authVersion !== 2 || session.expiresAt <= Date.now()) return null;
     if (session.role !== undefined && session.role !== 'owner' && session.role !== 'worker') return null;
     return session;
   } catch {

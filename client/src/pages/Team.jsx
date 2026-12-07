@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, UserPlus, Phone, X, CheckCircle2 } from 'lucide-react';
+import { Users, UserPlus, Phone, Mail, X, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { getTranslations } from '../data/translations';
 import { apiUrl } from '../api';
@@ -12,10 +12,17 @@ export default function Team() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [workerName, setWorkerName] = useState('');
   const [workerPhone, setWorkerPhone] = useState('');
+  const [workerEmail, setWorkerEmail] = useState('');
+  const [workerPassword, setWorkerPassword] = useState('');
   const [successToast, setSuccessToast] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [loadingWorkers, setLoadingWorkers] = useState(true);
   const [savingWorker, setSavingWorker] = useState(false);
+
+  const closeWorkerModal = () => {
+    setIsModalOpen(false);
+    setWorkerPassword('');
+  };
 
   useEffect(() => {
     let active = true;
@@ -36,7 +43,7 @@ export default function Team() {
 
   const handleAddWorker = async (e) => {
     e.preventDefault();
-    if (!workerName.trim() || !workerPhone.trim()) return;
+    if (!workerName.trim() || !workerPhone.trim() || !workerEmail.trim() || workerPassword.length < 8) return;
     setErrorMessage('');
     setSavingWorker(true);
     try {
@@ -44,13 +51,15 @@ export default function Team() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: workerName, phone: workerPhone }),
+        body: JSON.stringify({ name: workerName, phone: workerPhone, email: workerEmail, password: workerPassword }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.message || 'Could not create worker.');
       setWorkers((prev) => [...prev, data.worker]);
       setWorkerName('');
       setWorkerPhone('');
+      setWorkerEmail('');
+      setWorkerPassword('');
       setIsModalOpen(false);
       setSuccessToast(lang === 'rw' ? `${data.worker.name} yongerewe mu bakozi neza!` : `${data.worker.name} added to the team!`);
       setTimeout(() => setSuccessToast(''), 4000);
@@ -142,6 +151,11 @@ export default function Team() {
                 >
                   <Phone className="w-3 h-3 text-[#08D9C0]" /> {shop.phone}
                 </a>
+                {user.email && (
+                  <span className={`text-xs flex items-center gap-1.5 mt-0.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    <Mail className="w-3 h-3" /> {user.email}
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -186,6 +200,9 @@ export default function Team() {
                     >
                       <Phone className="w-3 h-3" /> {w.phone}
                     </a>
+                    <span className={`text-xs flex items-center gap-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      <Mail className="w-3 h-3" /> {w.email}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -224,7 +241,7 @@ export default function Team() {
               <h3 className="text-lg sm:text-xl font-bold">{t.team.modalTitle}</h3>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeWorkerModal}
                 className={`p-1.5 rounded-lg ${dark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'}`}
               >
                 <X className="w-5 h-5" />
@@ -241,6 +258,23 @@ export default function Team() {
                   value={workerName}
                   onChange={(e) => setWorkerName(e.target.value)}
                   placeholder="Jean Bosco"
+                  className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                  {t.team.workerEmailLabel}
+                </label>
+                <input
+                  type="email"
+                  value={workerEmail}
+                  onChange={(e) => setWorkerEmail(e.target.value)}
+                  autoComplete="email"
+                  maxLength={254}
                   className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
                     dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
@@ -268,10 +302,29 @@ export default function Team() {
                 </p>
               </div>
 
+              <div>
+                <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                  {t.team.workerPasswordLabel}
+                </label>
+                <input
+                  type="password"
+                  value={workerPassword}
+                  onChange={(e) => setWorkerPassword(e.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
+                  className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                  required
+                />
+                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>{t.team.workerPasswordHint}</p>
+              </div>
+
               <div className={`flex items-center justify-end gap-3 pt-4 border-t ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeWorkerModal}
                   className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition ${
                     dark ? 'bg-[#07090A] text-[#B4BABB] hover:text-white' : 'bg-slate-100 text-slate-700 hover:text-slate-900'
                   }`}

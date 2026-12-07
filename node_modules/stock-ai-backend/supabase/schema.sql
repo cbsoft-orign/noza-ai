@@ -46,8 +46,14 @@ create table if not exists users (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id) on delete cascade,
   phone text not null,
+  email text,
   role text check (role in ('owner', 'worker')) default 'owner',
-  name text
+  name text,
+  password_salt text,
+  password_hash text,
+  password_reset_token_hash text,
+  password_reset_expires_at timestamptz,
+  password_reset_requested_at timestamptz
 );
 
 create table if not exists daily_reports (
