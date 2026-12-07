@@ -75,15 +75,18 @@ async function requestPawaPay(path: string, init: RequestInit = {}): Promise<unk
   }
 }
 
-function depositOperationStatus(operation: unknown): string | null {
-  if (!isRecord(operation)) return null;
-  if (isRecord(operation.DEPOSIT)) {
-    return typeof operation.DEPOSIT.status === 'string' ? operation.DEPOSIT.status : null;
-  }
-  if (operation.operationType === 'DEPOSIT') {
-    return typeof operation.status === 'string' ? operation.status : null;
-  }
-  return null;
+function isOperationConfigured(
+  operation: unknown,
+  operationType: 'DEPOSIT' | 'PAYOUT'
+): boolean {
+  if (!isRecord(operation)) return false;
+  const configuration = isRecord(operation[operationType])
+    ? operation[operationType]
+    : operation.operationType === operationType
+      ? operation
+      : null;
+  if (!configuration) return false;
+  return typeof configuration.status !== 'string' || configuration.status === 'OPERATIONAL';
 }
 
 export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 'DEPOSIT'): Promise<Array<{ provider: PawaPayProvider; name: string }>> {
@@ -113,16 +116,7 @@ export async function getPawaPayProviders(operationType: 'DEPOSIT' | 'PAYOUT' = 
       if (!isRecord(currency) || currency.currency !== 'RWF' || !Array.isArray(currency.operationTypes)) {
         return false;
       }
-      return currency.operationTypes.some((operation) => {
-        const status = operationType === 'DEPOSIT'
-          ? depositOperationStatus(operation)
-          : isRecord(operation) && isRecord(operation.PAYOUT)
-            ? String(operation.PAYOUT.status ?? '')
-            : isRecord(operation) && operation.operationType === 'PAYOUT' && typeof operation.status === 'string'
-              ? operation.status
-              : null;
-        return status === 'OPERATIONAL';
-      });
+      return currency.operationTypes.some((operation) => isOperationConfigured(operation, operationType));
     });
 
     if (supportsOperation) providers.add(provider);

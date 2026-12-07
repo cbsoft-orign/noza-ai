@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
     ]);
     if (normalizedPayer !== phone) return respond({ ok: false, message: 'Phone number could not be verified.' }, 422);
     if (!activeProviders.some((item) => item.provider === correspondent)) {
-      return respond({ ok: false, message: 'This mobile-money provider is not available right now.' }, 503);
+      return respond({ ok: false, message: 'This mobile-money provider is not enabled for Rwanda on this PawaPay account.' }, 503);
     }
 
     const depositId = randomUUID();

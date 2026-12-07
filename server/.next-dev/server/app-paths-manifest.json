@@ -1,5 +1,3 @@
 {
-  "/api/customer-orders/route": "app/api/customer-orders/route.js",
-  "/api/customer-orders/receipt/route": "app/api/customer-orders/receipt/route.js",
-  "/api/shop/route": "app/api/shop/route.js"
+  "/api/customer-orders/route": "app/api/customer-orders/route.js"
 }
