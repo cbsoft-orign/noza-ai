@@ -1,11 +1,11 @@
 services:
   - type: web
     name: stock-ai-backend
-    runtime: docker
+    runtime: node
     plan: pro
     rootDir: server
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    buildCommand: npm ci --workspaces=false && npm run build
+    startCommand: npm start
     envVars:
       - key: PORT
         value: "3001"
