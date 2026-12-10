@@ -105,6 +105,34 @@ function normalizePlanEntry(raw: Partial<PaymentPlanConfig>, fallback: PaymentPl
   };
 }
 
+function normalizeCustomPlan(raw: Partial<PaymentPlanConfig>): PaymentPlanConfig {
+  const priceRwf = Number(raw.priceRwf);
+  const credits = Number(raw.credits);
+  const durationDays = Number(raw.durationDays);
+  const productLimit = raw.productLimit === null ? null : Number(raw.productLimit);
+  const features = Array.isArray(raw.features)
+    ? raw.features.map((feature) => String(feature).trim()).filter(Boolean).slice(0, 8)
+    : [];
+
+  return {
+    id: String(raw.id ?? ''),
+    paymentType: null,
+    name: String(raw.name ?? '').trim(),
+    description: String(raw.description ?? '').trim(),
+    priceRwf: Number.isFinite(priceRwf) && priceRwf >= 0 ? Math.round(priceRwf) : 0,
+    credits: Number.isFinite(credits) && credits >= 0 ? Math.round(credits) : 0,
+    durationDays: Number.isFinite(durationDays) && durationDays >= 1 ? Math.round(durationDays) : 1,
+    productLimit:
+      productLimit === null
+        ? null
+        : Number.isFinite(productLimit) && productLimit >= 1
+          ? Math.round(productLimit)
+          : null,
+    active: typeof raw.active === 'boolean' ? raw.active : true,
+    features,
+  };
+}
+
 function mergeWithDefaults(candidate: unknown): PaymentPlanConfig[] {
   if (!Array.isArray(candidate)) return cloneDefaultPlans();
   const byId = new Map<string, Partial<PaymentPlanConfig>>();
@@ -113,7 +141,30 @@ function mergeWithDefaults(candidate: unknown): PaymentPlanConfig[] {
       byId.set(String((item as { id: unknown }).id), item as Partial<PaymentPlanConfig>);
     }
   }
-  return DEFAULT_PAYMENT_PLANS.map((def) => normalizePlanEntry(byId.get(def.id) ?? {}, def));
+  const defaultIds = new Set(DEFAULT_PAYMENT_PLANS.map((plan) => plan.id));
+  const defaultPlans = DEFAULT_PAYMENT_PLANS.map((def) => normalizePlanEntry(byId.get(def.id) ?? {}, def));
+  const customPlans = [...byId.entries()]
+    .filter(([id]) => !defaultIds.has(id) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
+    .map(([, raw]) => normalizeCustomPlan(raw));
+  return [...defaultPlans, ...customPlans];
+}
+
+async function persistPaymentPlans(plans: PaymentPlanConfig[]): Promise<void> {
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from('admin_settings')
+    .upsert(
+      {
+        key: PAYMENT_PLANS_KEY,
+        value: plans,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+  if (error) {
+    throw new Error(`Failed to persist payment plans: ${error.message}`);
+  }
 }
 
 export async function getPaymentPlans(): Promise<PaymentPlanConfig[]> {
@@ -170,40 +221,25 @@ export async function updatePaymentPlan(input: {
   }
 
   const current = currentPlans[existingIndex];
-  const updated = normalizePlanEntry(
-    {
-      ...current,
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.priceRwf !== undefined ? { priceRwf: input.priceRwf } : {}),
-      ...(input.credits !== undefined ? { credits: input.credits } : {}),
-      ...(input.durationDays !== undefined ? { durationDays: input.durationDays } : {}),
-      ...(input.productLimit !== undefined ? { productLimit: input.productLimit } : {}),
-      ...(input.active !== undefined ? { active: input.active } : {}),
-      ...(input.features !== undefined ? { features: input.features } : {}),
-    },
-    DEFAULT_PAYMENT_PLANS.find((d) => d.id === input.id)!
-  );
+  const changes = {
+    ...current,
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    ...(input.priceRwf !== undefined ? { priceRwf: input.priceRwf } : {}),
+    ...(input.credits !== undefined ? { credits: input.credits } : {}),
+    ...(input.durationDays !== undefined ? { durationDays: input.durationDays } : {}),
+    ...(input.productLimit !== undefined ? { productLimit: input.productLimit } : {}),
+    ...(input.active !== undefined ? { active: input.active } : {}),
+    ...(input.features !== undefined ? { features: input.features } : {}),
+  };
+  const defaultPlan = DEFAULT_PAYMENT_PLANS.find((plan) => plan.id === input.id);
+  const updated = defaultPlan
+    ? normalizePlanEntry(changes, defaultPlan)
+    : normalizeCustomPlan(changes);
 
   const nextPlans = currentPlans.map((p, idx) => (idx === existingIndex ? updated : p));
+  await persistPaymentPlans(nextPlans);
   db.paymentPlans = nextPlans;
-
-  if (supabase) {
-    try {
-      await supabase
-        .from('admin_settings')
-        .upsert(
-          {
-            key: PAYMENT_PLANS_KEY,
-            value: nextPlans,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'key' }
-        );
-    } catch {
-      // Keep runtime config active if admin_settings migration is pending.
-    }
-  }
 
   await recordAdminAudit({
     adminEmail: input.adminEmail,
@@ -221,4 +257,75 @@ export async function updatePaymentPlan(input: {
   });
 
   return { ok: true, statusCode: 200, plan: updated, plans: nextPlans };
+}
+
+export async function createPaymentPlan(input: {
+  name: string;
+  description: string;
+  priceRwf: number;
+  credits: number;
+  durationDays: number;
+  productLimit: number | null;
+  active: boolean;
+  features: string[];
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string; plan?: PaymentPlanConfig; plans?: PaymentPlanConfig[] }> {
+  const plans = await getPaymentPlans();
+  const baseId = input.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '') || 'custom-plan';
+  let id = baseId;
+  let suffix = 2;
+  while (plans.some((plan) => plan.id === id)) {
+    const suffixText = `-${suffix}`;
+    id = `${baseId.slice(0, 48 - suffixText.length).replace(/-+$/g, '')}${suffixText}`;
+    suffix += 1;
+  }
+
+  const plan = normalizeCustomPlan({ ...input, id, paymentType: null });
+  const nextPlans = [...plans, plan];
+  await persistPaymentPlans(nextPlans);
+  db.paymentPlans = nextPlans;
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'payment_plan_created',
+    targetType: 'plan',
+    targetId: plan.id,
+    details: { name: plan.name, priceRwf: plan.priceRwf },
+  });
+
+  return { ok: true, statusCode: 201, plan, plans: nextPlans };
+}
+
+export async function deletePaymentPlan(input: {
+  id: string;
+  adminEmail: string;
+}): Promise<{ ok: boolean; statusCode: number; message?: string; plans?: PaymentPlanConfig[] }> {
+  if (DEFAULT_PAYMENT_PLANS.some((plan) => plan.id === input.id)) {
+    return { ok: false, statusCode: 400, message: 'Built-in payment plans cannot be deleted.' };
+  }
+
+  const currentPlans = await getPaymentPlans();
+  const plan = currentPlans.find((item) => item.id === input.id);
+  if (!plan) {
+    return { ok: false, statusCode: 404, message: 'Payment plan not found.' };
+  }
+
+  const nextPlans = currentPlans.filter((item) => item.id !== input.id);
+  await persistPaymentPlans(nextPlans);
+  db.paymentPlans = nextPlans;
+
+  await recordAdminAudit({
+    adminEmail: input.adminEmail,
+    action: 'payment_plan_deleted',
+    targetType: 'plan',
+    targetId: plan.id,
+    details: { name: plan.name },
+  });
+
+  return { ok: true, statusCode: 200, plans: nextPlans };
 }

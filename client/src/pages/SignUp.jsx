@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Store, MapPin, Phone, User, Mail, Lock, ArrowRight, CheckCircle2, Sun, Moon } from 'lucide-react';
+import { Store, Phone, User, Mail, Lock, ArrowRight, CheckCircle2, Sun, Moon } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
 import LanguageSwitcher from '../components/common/LanguageSwitcher';
+import RwandaLocationPicker from '../components/common/RwandaLocationPicker';
 import logoImg from '../assets/nozalogo_b2dda888.png';
 
 export default function SignUp() {
@@ -17,20 +18,43 @@ export default function SignUp() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [village, setVillage] = useState('Nyabugogo');
+  const [location, setLocation] = useState({
+    provinceId: '', districtId: '', sectorId: '', cellId: '', villageId: '',
+    province: '', district: '', sector: '', cell: '', village: '',
+    customVillage: false, customVillageName: '',
+  });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSignUp = async (e) => {
     e.preventDefault();
     setError('');
+    if (!location.provinceId || !location.districtId || !location.sectorId || !location.cellId ||
+      (!location.villageId && location.customVillageName.trim().length < 2)) {
+      setError(t.auth.selectFullLocation);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(apiUrl('/api/shop'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: shopName, phone, email, village, ownerName, password }),
+        body: JSON.stringify({
+          name: shopName,
+          phone,
+          email,
+          location: {
+            provinceId: location.provinceId,
+            districtId: location.districtId,
+            sectorId: location.sectorId,
+            cellId: location.cellId,
+            villageId: location.villageId,
+          },
+          customVillageName: location.customVillage ? location.customVillageName.trim() : undefined,
+          ownerName,
+          password,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -156,23 +180,35 @@ export default function SignUp() {
               <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.emailHint}</p>
             </div>
 
-            <div>
-              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.villageLabel}</label>
-              <div className="relative">
-                <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                <select
-                  value={village}
-                  onChange={(e) => setVillage(e.target.value)}
-                  className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="Nyabugogo">{t.auth.villages.Nyabugogo}</option>
-                  <option value="Kicukiro">{t.auth.villages.Kicukiro}</option>
-                  <option value="Kimironko">{t.auth.villages.Kimironko}</option>
-                </select>
-              </div>
-            </div>
+          </div>
+
+          <div>
+            <p className={`mb-2 text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+              {t.auth.shopLocationLabel}
+            </p>
+            <RwandaLocationPicker
+              value={location}
+              onChange={setLocation}
+              dark={dark}
+              disabled={loading}
+              labels={{
+                province: t.auth.provinceLabel,
+                district: t.auth.districtLabel,
+                sector: t.auth.sectorLabel,
+                cell: t.auth.cellLabel,
+                village: t.auth.villageLabel,
+                selectProvince: t.auth.selectProvince,
+                selectDistrict: t.auth.selectDistrict,
+                selectSector: t.auth.selectSector,
+                selectCell: t.auth.selectCell,
+                selectVillage: t.auth.selectVillage,
+                villageNotListed: t.auth.villageNotListed,
+                customVillageName: t.auth.customVillageName,
+                loading: t.auth.locationLoading,
+                loadError: t.auth.locationLoadError,
+                customVillageUnavailable: t.auth.customVillageUnavailable,
+              }}
+            />
           </div>
 
           <div>

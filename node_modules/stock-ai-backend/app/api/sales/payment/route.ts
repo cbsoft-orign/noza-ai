@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isDiscreteProductUnit } from '@/lib/product-units';
 import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { resolveSaleAttribution } from '@/lib/sale-attribution';
 import { normalizePhone } from '@/lib/store';
 import {
   createPawaPayDeposit,
@@ -104,6 +105,10 @@ export async function POST(request: NextRequest) {
   if (isDiscreteProductUnit(product.unit) && !Number.isInteger(quantity)) {
     return respond({ ok: false, message: `${product.unit} quantities must be whole numbers.` }, 400);
   }
+  const attributionResult = await resolveSaleAttribution(session, body.sold_by, body.sold_by_user_id);
+  if (!attributionResult.ok) {
+    return respond({ ok: false, message: attributionResult.message }, attributionResult.status);
+  }
 
   try {
     const [activeProviders, normalizedPayer] = await Promise.all([
@@ -124,16 +129,18 @@ export async function POST(request: NextRequest) {
       p_shop_id: session.shopId,
       p_product_id: product.id,
       p_quantity: quantity,
-      p_sold_by: session.role === 'worker' ? 'worker' : 'owner',
+      p_sold_by: attributionResult.attribution.soldBy,
       p_phone: phone,
       p_correspondent: correspondent,
       p_deposit_id: depositId,
+      p_sold_by_user_id: attributionResult.attribution.soldByUserId,
     });
     if (error) {
       console.error('POS mobile stock reservation failed', error);
       return respond({ ok: false, message: 'Could not reserve stock for this payment.' }, 500);
     }
     if (result === 'INSUFFICIENT_STOCK') return respond({ ok: false, message: 'Not enough available stock.' }, 409);
+    if (result === 'INVALID_WORKER') return respond({ ok: false, message: 'Selected worker is no longer active.' }, 409);
     if (result !== 'CREATED') return respond({ ok: false, message: 'Could not start this payment.' }, 409);
     const { data: transaction, error: transactionError } = await supabase
       .from('shop_mobile_transactions')

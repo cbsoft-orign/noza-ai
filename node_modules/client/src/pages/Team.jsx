@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, UserPlus, Phone, Mail, X, CheckCircle2 } from 'lucide-react';
+import { Users, UserPlus, Phone, Mail, X, CheckCircle2, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { getTranslations } from '../data/translations';
 import { apiUrl } from '../api';
@@ -14,14 +14,39 @@ export default function Team() {
   const [workerPhone, setWorkerPhone] = useState('');
   const [workerEmail, setWorkerEmail] = useState('');
   const [workerPassword, setWorkerPassword] = useState('');
+  const [editingWorker, setEditingWorker] = useState(null);
+  const [deletingWorker, setDeletingWorker] = useState(null);
   const [successToast, setSuccessToast] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [loadingWorkers, setLoadingWorkers] = useState(true);
   const [savingWorker, setSavingWorker] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const closeWorkerModal = () => {
     setIsModalOpen(false);
+    setEditingWorker(null);
     setWorkerPassword('');
+    setErrorMessage('');
+  };
+
+  const openAddWorker = () => {
+    setEditingWorker(null);
+    setWorkerName('');
+    setWorkerPhone('');
+    setWorkerEmail('');
+    setWorkerPassword('');
+    setErrorMessage('');
+    setIsModalOpen(true);
+  };
+
+  const openEditWorker = (worker) => {
+    setEditingWorker(worker);
+    setWorkerName(worker.name);
+    setWorkerPhone(worker.phone);
+    setWorkerEmail(worker.email);
+    setWorkerPassword('');
+    setErrorMessage('');
+    setIsModalOpen(true);
   };
 
   useEffect(() => {
@@ -41,32 +66,69 @@ export default function Team() {
     return () => { active = false; };
   }, []);
 
-  const handleAddWorker = async (e) => {
+  const handleSaveWorker = async (e) => {
     e.preventDefault();
-    if (!workerName.trim() || !workerPhone.trim() || !workerEmail.trim() || workerPassword.length < 8) return;
+    if (!workerName.trim() || !workerPhone.trim() || !workerEmail.trim() ||
+      (!editingWorker && workerPassword.length < 8) ||
+      (editingWorker && workerPassword && workerPassword.length < 8)) return;
     setErrorMessage('');
     setSavingWorker(true);
     try {
       const res = await fetch(apiUrl('/api/team'), {
-        method: 'POST',
+        method: editingWorker ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name: workerName, phone: workerPhone, email: workerEmail, password: workerPassword }),
+        body: JSON.stringify({
+          workerId: editingWorker?.id,
+          name: workerName,
+          phone: workerPhone,
+          email: workerEmail,
+          password: workerPassword || undefined,
+        }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.message || 'Could not create worker.');
-      setWorkers((prev) => [...prev, data.worker]);
+      if (!res.ok || !data.ok) throw new Error(data.message || t.team.workerSaveFailed);
+      setWorkers((prev) => editingWorker
+        ? prev.map((worker) => worker.id === data.worker.id ? data.worker : worker)
+        : [...prev, data.worker]);
       setWorkerName('');
       setWorkerPhone('');
       setWorkerEmail('');
       setWorkerPassword('');
       setIsModalOpen(false);
-      setSuccessToast(lang === 'rw' ? `${data.worker.name} yongerewe mu bakozi neza!` : `${data.worker.name} added to the team!`);
+      setSuccessToast(editingWorker
+        ? t.team.workerUpdated(data.worker.name)
+        : t.team.workerAdded(data.worker.name));
+      setEditingWorker(null);
       setTimeout(() => setSuccessToast(''), 4000);
     } catch (error) {
-      setErrorMessage(error.message || 'Could not create worker.');
+      setErrorMessage(error.message || t.team.workerSaveFailed);
     } finally {
       setSavingWorker(false);
+    }
+  };
+
+  const handleDeleteWorker = async () => {
+    if (!deletingWorker) return;
+    setErrorMessage('');
+    setDeleting(true);
+    try {
+      const res = await fetch(apiUrl('/api/team'), {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ workerId: deletingWorker.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.message || t.team.workerDeleteFailed);
+      setWorkers((prev) => prev.filter((worker) => worker.id !== deletingWorker.id));
+      setSuccessToast(t.team.workerDeleted(deletingWorker.name));
+      setDeletingWorker(null);
+      setTimeout(() => setSuccessToast(''), 4000);
+    } catch (error) {
+      setErrorMessage(error.message || t.team.workerDeleteFailed);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -85,7 +147,7 @@ export default function Team() {
         {user.role === 'owner' && (
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={openAddWorker}
             className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 flex items-center justify-center gap-2 active:scale-95 shrink-0"
           >
             <UserPlus className="w-4 h-4 stroke-[2.5]" />
@@ -208,6 +270,33 @@ export default function Team() {
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-auto">
+                {user.role === 'owner' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEditWorker(w)}
+                      aria-label={t.team.editWorker}
+                      title={t.team.editWorker}
+                      className={`rounded-xl border p-2 transition ${
+                        dark ? 'border-[#202829] text-slate-300 hover:bg-white/5' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage('');
+                        setDeletingWorker(w);
+                      }}
+                      aria-label={t.team.deleteWorker}
+                      title={t.team.deleteWorker}
+                      className="rounded-xl border border-rose-500/30 p-2 text-rose-500 transition hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
                 <a
                   href={`tel:${w.phone}`}
                   className={`p-2 rounded-xl border text-xs font-semibold sm:hidden flex items-center gap-1 ${
@@ -229,7 +318,7 @@ export default function Team() {
         </div>
       </div>
 
-      {/* Add Worker Modal */}
+      {/* Add or Edit Worker Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
           <div
@@ -238,7 +327,9 @@ export default function Team() {
             }`}
           >
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg sm:text-xl font-bold">{t.team.modalTitle}</h3>
+              <h3 className="text-lg sm:text-xl font-bold">
+                {editingWorker ? t.team.editWorker : t.team.modalTitle}
+              </h3>
               <button
                 type="button"
                 onClick={closeWorkerModal}
@@ -248,7 +339,12 @@ export default function Team() {
               </button>
             </div>
 
-            <form onSubmit={handleAddWorker} className="space-y-4">
+            <form onSubmit={handleSaveWorker} className="space-y-4">
+              {errorMessage && (
+                <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm font-semibold text-red-500">
+                  {errorMessage}
+                </p>
+              )}
               <div>
                 <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
                   {t.team.workerNameLabel}
@@ -311,14 +407,16 @@ export default function Team() {
                   value={workerPassword}
                   onChange={(e) => setWorkerPassword(e.target.value)}
                   autoComplete="new-password"
-                  minLength={8}
+                  minLength={editingWorker && !workerPassword ? undefined : 8}
                   maxLength={128}
                   className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
                     dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
-                  required
+                  required={!editingWorker}
                 />
-                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>{t.team.workerPasswordHint}</p>
+                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {editingWorker ? t.team.workerPasswordOptional : t.team.workerPasswordHint}
+                </p>
               </div>
 
               <div className={`flex items-center justify-end gap-3 pt-4 border-t ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
@@ -336,10 +434,53 @@ export default function Team() {
                   disabled={savingWorker}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  {savingWorker ? (lang === 'rw' ? 'Birabikwa...' : 'Saving...') : t.team.saveWorker}
+                  {savingWorker
+                    ? (lang === 'rw' ? 'Birabikwa...' : 'Saving...')
+                    : editingWorker ? t.team.updateWorker : t.team.saveWorker}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deletingWorker && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-worker-title"
+            className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl ${
+              dark ? 'border-[#202829] bg-[#101516] text-white' : 'border-slate-200 bg-white text-slate-900'
+            }`}
+          >
+            <h3 id="delete-worker-title" className="text-lg font-bold">{t.team.deleteWorker}</h3>
+            <p className={`mt-2 text-sm ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+              {t.team.confirmDeleteWorker(deletingWorker.name)}
+            </p>
+            {errorMessage && (
+              <p role="alert" className="mt-3 text-sm font-semibold text-rose-500">{errorMessage}</p>
+            )}
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingWorker(null)}
+                disabled={deleting}
+                className={`rounded-xl px-4 py-2.5 text-sm font-semibold ${
+                  dark ? 'bg-[#07090A] text-slate-300' : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteWorker}
+                disabled={deleting}
+                className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {deleting ? t.team.deletingWorker : t.team.deleteWorker}
+              </button>
+            </div>
           </div>
         </div>
       )}

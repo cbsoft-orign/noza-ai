@@ -6,7 +6,6 @@ import { deleteAdminShop, getAdminShopDetail, updateAdminShop } from '@/lib/admi
 const UpdateShopSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   phone: z.string().trim().min(6).max(30).optional(),
-  village: z.string().trim().min(1).max(80).optional(),
   credits: z.number().int().min(0).max(100_000).optional(),
   creditsDelta: z.number().int().min(-10000).max(10000).optional(),
   plan: z.enum(['free', 'daily', 'monthly']).optional(),
@@ -68,7 +67,6 @@ export async function PATCH(
       shopId,
       name: parsed.data.name,
       phone: parsed.data.phone,
-      village: parsed.data.village,
       credits: parsed.data.credits,
       creditsDelta: parsed.data.creditsDelta,
       plan: parsed.data.plan,

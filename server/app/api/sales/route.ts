@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isDiscreteProductUnit } from '@/lib/product-units';
 import { supabase } from '@/lib/supabase';
 import { ensureActiveShop, forbiddenForWorkersResponse, isShopOwner, readShopSession } from '@/lib/shop-session';
+import { resolveSaleAttribution } from '@/lib/sale-attribution';
 import { recordUsageEvent } from '@/lib/telemetry';
 import type { NextRequest } from 'next/server';
 
@@ -53,6 +54,13 @@ export async function POST(request: NextRequest) {
     if (isDiscreteProductUnit(product.unit) && !Number.isInteger(quantity)) {
       return NextResponse.json({ ok: false, message: `${product.unit} quantities must be whole numbers.` }, { status: 400 });
     }
+    const attributionResult = await resolveSaleAttribution(auth, body.sold_by, body.sold_by_user_id);
+    if (!attributionResult.ok) {
+      return NextResponse.json(
+        { ok: false, message: attributionResult.message },
+        { status: attributionResult.status },
+      );
+    }
     if (quantity > Number(product.quantity)) {
       return NextResponse.json({ ok: false, message: 'Insufficient stock' }, { status: 409 });
     }
@@ -61,7 +69,8 @@ export async function POST(request: NextRequest) {
       p_shop_id: shopId,
       p_product_id: productId,
       p_quantity: quantity,
-      p_sold_by: isShopOwner(auth) ? (body.sold_by === 'worker' ? 'worker' : 'owner') : 'worker',
+      p_sold_by: attributionResult.attribution.soldBy,
+      p_sold_by_user_id: attributionResult.attribution.soldByUserId,
     });
     if (saleError) {
       console.error('Cash sale could not be recorded', saleError);

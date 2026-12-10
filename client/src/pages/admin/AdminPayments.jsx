@@ -51,6 +51,18 @@ export default function AdminPayments() {
   const [plans, setPlans] = useState([]);
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [savingPlanId, setSavingPlanId] = useState('');
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [deletingPlan, setDeletingPlan] = useState(null);
+  const [createPlanForm, setCreatePlanForm] = useState({
+    name: '',
+    description: '',
+    priceRwf: 0,
+    credits: 0,
+    durationDays: 30,
+    productLimit: '',
+    featuresText: '',
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
@@ -265,6 +277,73 @@ export default function AdminPayments() {
     }
   };
 
+  const handleCreatePlan = async (e) => {
+    e.preventDefault();
+    setCreatingPlan(true);
+    setFeedback(null);
+    try {
+      const features = createPlanForm.featuresText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const { res, data: payload } = await adminFetch('/api/admin/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: createPlanForm.name,
+          description: createPlanForm.description,
+          priceRwf: Number(createPlanForm.priceRwf),
+          credits: Number(createPlanForm.credits),
+          durationDays: Number(createPlanForm.durationDays),
+          productLimit: createPlanForm.productLimit === '' ? null : Number(createPlanForm.productLimit),
+          active: true,
+          features,
+        }),
+      });
+      if (res.ok && payload?.ok) {
+        setCreatePlanOpen(false);
+        setCreatePlanForm({
+          name: '',
+          description: '',
+          priceRwf: 0,
+          credits: 0,
+          durationDays: 30,
+          productLimit: '',
+          featuresText: '',
+        });
+        setFeedback({ type: 'success', text: `Plan "${payload.plan.name}" created.` });
+        await loadPlans();
+      } else {
+        setFeedback({ type: 'error', text: payload?.message || 'Unable to create plan.' });
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error while creating plan.' });
+    } finally {
+      setCreatingPlan(false);
+    }
+  };
+
+  const handleDeletePlan = async () => {
+    if (!deletingPlan) return;
+    setSavingPlanId(deletingPlan.id);
+    setFeedback(null);
+    try {
+      const { res, data: payload } = await adminFetch(`/api/admin/plans/${deletingPlan.id}`, {
+        method: 'DELETE',
+      });
+      if (res.ok && payload?.ok) {
+        setDeletingPlan(null);
+        setFeedback({ type: 'success', text: `Plan "${deletingPlan.name}" deleted.` });
+        await loadPlans();
+      } else {
+        setFeedback({ type: 'error', text: payload?.message || 'Unable to delete plan.' });
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Network error while deleting plan.' });
+    } finally {
+      setSavingPlanId('');
+    }
+  };
+
   const handleExportCsv = () => {
     downloadCsvFile(
       `noza-plan-payments-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -330,6 +409,16 @@ export default function AdminPayments() {
                 <span>{t.admin.exportCsv}</span>
               </button>
             </>
+          )}
+          {activeTab === 'plans' && (
+            <button
+              type="button"
+              onClick={() => setCreatePlanOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#08D9C0] text-black text-xs font-bold hover:bg-[#07c5ae] transition whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Plan</span>
+            </button>
           )}
           <button
             type="button"
@@ -590,6 +679,10 @@ export default function AdminPayments() {
             [1, 2, 3].map((i) => (
               <div key={i} className={`h-80 rounded-2xl border animate-pulse ${surfaceClass}`} />
             ))
+          ) : plans.length === 0 ? (
+            <div className={`col-span-full rounded-2xl border p-8 text-center text-sm ${mutedText} ${surfaceClass}`}>
+              No payment plans configured.
+            </div>
           ) : (
             plans.map((plan) => (
               <div key={plan.id} className={`rounded-2xl border p-5 flex flex-col justify-between space-y-4 ${surfaceClass}`}>
@@ -610,6 +703,21 @@ export default function AdminPayments() {
                       </label>
                     )}
                   </div>
+                  {plan.id !== 'free' && plan.id !== 'daily' && plan.id !== 'monthly' && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingPlan(plan)}
+                      disabled={savingPlanId === plan.id}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                        dark
+                          ? 'border-red-900/60 text-red-400 hover:border-red-500'
+                          : 'border-red-200 text-red-600 hover:border-red-400'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete plan
+                    </button>
+                  )}
 
                   <div>
                     <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Plan Name</label>
@@ -912,6 +1020,161 @@ export default function AdminPayments() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Create Payment Plan Modal */}
+      {createPlanOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleCreatePlan}
+            className={`w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 ${surfaceClass}`}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className={`text-lg font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>Add Payment Plan</h3>
+                <p className={`text-xs mt-1 ${mutedText}`}>This creates an admin-managed plan entry.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreatePlanOpen(false)}
+                className={`p-1.5 rounded-lg border ${dark ? 'border-[#202829] text-slate-400' : 'border-slate-200 text-slate-500'}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Plan Name</label>
+                <input
+                  required
+                  maxLength={80}
+                  value={createPlanForm.name}
+                  onChange={(e) => setCreatePlanForm((form) => ({ ...form, name: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Description</label>
+                <textarea
+                  required
+                  maxLength={240}
+                  rows={2}
+                  value={createPlanForm.description}
+                  onChange={(e) => setCreatePlanForm((form) => ({ ...form, description: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                />
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Price (RWF)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    required
+                    value={createPlanForm.priceRwf}
+                    onChange={(e) => setCreatePlanForm((form) => ({ ...form, priceRwf: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>AI Credits</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    required
+                    value={createPlanForm.credits}
+                    onChange={(e) => setCreatePlanForm((form) => ({ ...form, credits: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Duration (Days)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    required
+                    value={createPlanForm.durationDays}
+                    onChange={(e) => setCreatePlanForm((form) => ({ ...form, durationDays: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Product Limit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    placeholder="Unlimited"
+                    value={createPlanForm.productLimit}
+                    onChange={(e) => setCreatePlanForm((form) => ({ ...form, productLimit: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Features (one per line)</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={createPlanForm.featuresText}
+                  onChange={(e) => setCreatePlanForm((form) => ({ ...form, featuresText: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreatePlanOpen(false)}
+                className={`px-4 py-2 rounded-xl border text-xs font-semibold ${dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-700'}`}
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={creatingPlan || !createPlanForm.featuresText.trim()}
+                className="px-4 py-2 rounded-xl bg-[#08D9C0] text-black text-xs font-bold hover:bg-[#07c5ae] transition disabled:opacity-50"
+              >
+                {creatingPlan ? 'Creating...' : 'Create Plan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Payment Plan Confirmation Modal */}
+      {deletingPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className={`w-full max-w-md rounded-2xl border p-6 space-y-4 ${surfaceClass}`}>
+            <div>
+              <h3 className={`text-lg font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>Delete Payment Plan</h3>
+              <p className={`text-xs mt-1 ${mutedText}`}>
+                Delete "{deletingPlan.name}"? This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeletingPlan(null)}
+                className={`px-4 py-2 rounded-xl border text-xs font-semibold ${dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-700'}`}
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={savingPlanId === deletingPlan.id}
+                onClick={handleDeletePlan}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition disabled:opacity-50"
+              >
+                {savingPlanId === deletingPlan.id ? 'Deleting...' : 'Delete Plan'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

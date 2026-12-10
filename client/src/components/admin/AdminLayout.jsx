@@ -5,6 +5,7 @@ import {
   CreditCard,
   BarChart3,
   Store,
+  MapPin,
   Activity,
   FileText,
   LogOut,
@@ -91,6 +92,7 @@ export default function AdminLayout() {
     { to: '/admin/payments', label: t.admin.navPayments, icon: CreditCard },
     { to: '/admin/reports', label: t.admin.navReports, icon: BarChart3 },
     { to: '/admin/shops', label: t.admin.navShops, icon: Store },
+    { to: '/admin/villages', label: t.admin.navVillages, icon: MapPin },
     { to: '/admin/telemetry', label: t.admin.navTelemetry, icon: Activity },
     { to: '/admin/audit', label: t.admin.navAudit, icon: FileText },
   ];

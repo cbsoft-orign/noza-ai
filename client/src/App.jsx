@@ -23,6 +23,7 @@ const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
 const AdminPayments = lazy(() => import('./pages/admin/AdminPayments'));
 const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
 const AdminShops = lazy(() => import('./pages/admin/AdminShops'));
+const AdminVillages = lazy(() => import('./pages/admin/AdminVillages'));
 const AdminTelemetry = lazy(() => import('./pages/admin/AdminTelemetry'));
 const AdminAuditLog = lazy(() => import('./pages/admin/AdminAuditLog'));
 
@@ -112,6 +113,7 @@ export default function App() {
                 <Route path="payments" element={<AdminPayments />} />
                 <Route path="reports" element={<AdminReports />} />
                 <Route path="shops" element={<AdminShops />} />
+                <Route path="villages" element={<AdminVillages />} />
                 <Route path="telemetry" element={<AdminTelemetry />} />
                 <Route path="audit" element={<AdminAuditLog />} />
               </Route>

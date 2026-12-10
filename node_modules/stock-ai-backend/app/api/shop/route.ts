@@ -1,16 +1,21 @@
 import { NextResponse } from 'next/server';
 import { db, normalizePhone } from '@/lib/store';
 import { getPlanByTier } from '@/lib/plans';
+import { CustomVillageStorageUnavailableError, removeCustomShopVillage } from '@/lib/villages';
+import { resolveShopLocation } from '@/lib/shop-location';
 import { supabase } from '@/lib/supabase';
 import { hashShopPassword } from '@/lib/shop-password';
 import { isValidShopEmail, normalizeShopEmail } from '@/lib/shop-email';
+import { getRwandaCellAddress } from '@/lib/rwanda-locations';
 import {
   readShopSession,
   createShopSession,
   shopSessionCookie,
+  ensureActiveShop,
   getEffectiveShopStatus,
   suspendedShopResponse,
   isShopOwner,
+  forbiddenForWorkersResponse,
 } from '@/lib/shop-session';
 import type { NextRequest } from 'next/server';
 
@@ -41,6 +46,12 @@ export async function GET(request: NextRequest) {
   }
   const override = db.shopOverrides?.[shop.id];
   const effectiveShop = override ? { ...shop, ...override } : shop;
+  const locationAddress = typeof shop.cell_id === 'string' ? getRwandaCellAddress(shop.cell_id) : null;
+  const shopWithProvince = {
+    ...effectiveShop,
+    province_id: effectiveShop.province_id ?? locationAddress?.provinceId ?? null,
+    province: effectiveShop.province ?? locationAddress?.province ?? null,
+  };
 
   const [{ data: products = [] }, { data: sales = [] }] = await Promise.all([
     supabase.from('products').select('*').eq('shop_id', shop.id).order('name'),
@@ -79,8 +90,8 @@ export async function GET(request: NextRequest) {
   }
 
   const safeShop = isShopOwner(auth)
-    ? effectiveShop
-    : { id: effectiveShop.id, name: effectiveShop.name, village: effectiveShop.village };
+    ? shopWithProvince
+    : { id: shopWithProvince.id, name: shopWithProvince.name, village: shopWithProvince.village };
   return NextResponse.json({
     ok: true,
     shop: safeShop,
@@ -88,6 +99,80 @@ export async function GET(request: NextRequest) {
     products: mappedProducts,
     sales: isShopOwner(auth) ? mappedSales : [],
   });
+}
+
+export async function PATCH(request: NextRequest) {
+  const auth = readShopSession(request);
+  if (!auth) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
+  if (!isShopOwner(auth)) return forbiddenForWorkersResponse();
+  if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+
+  const activeCheck = await ensureActiveShop(auth.shopId);
+  if (!activeCheck.ok) return activeCheck.response;
+
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ ok: false, message: 'Invalid shop settings.' }, { status: 400 });
+    }
+
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 120) {
+      return NextResponse.json({ ok: false, message: 'Shop name must be between 1 and 120 characters.' }, { status: 400 });
+    }
+
+    const rawLocation = body.location && typeof body.location === 'object' ? body.location : {};
+    const locationSelection = {
+      provinceId: String(rawLocation.provinceId ?? ''),
+      districtId: String(rawLocation.districtId ?? ''),
+      sectorId: String(rawLocation.sectorId ?? ''),
+      cellId: String(rawLocation.cellId ?? ''),
+      villageId: String(rawLocation.villageId ?? ''),
+    };
+    const customVillageName = typeof body.customVillageName === 'string' ? body.customVillageName : undefined;
+    const location = await resolveShopLocation(locationSelection, customVillageName);
+    if (!location) {
+      return NextResponse.json(
+        { ok: false, message: 'Select a valid province, district, sector, cell, and village.' },
+        { status: 400 }
+      );
+    }
+
+    const { data: updatedShop, error } = await supabase
+      .from('shops')
+      .update({
+        name,
+        village: location.village,
+        province_id: location.provinceId,
+        province: location.province,
+        district_id: location.districtId,
+        district: location.district,
+        sector_id: location.sectorId,
+        sector: location.sector,
+        cell_id: location.cellId,
+        cell: location.cell,
+        village_id: location.villageId,
+      })
+      .eq('id', auth.shopId)
+      .select('*')
+      .single();
+    if (error || !updatedShop) {
+      if (location.createdCustomVillageId) await removeCustomShopVillage(location.createdCustomVillageId);
+      console.error('Shop settings update failed', error);
+      return NextResponse.json({ ok: false, message: error?.message ?? 'Could not update shop settings.' }, { status: 500 });
+    }
+
+    return NextResponse.json({ ok: true, shop: updatedShop });
+  } catch (error) {
+    console.error('Shop settings update failed', error);
+    if (error instanceof CustomVillageStorageUnavailableError) {
+      return NextResponse.json(
+        { ok: false, message: 'Custom village storage is unavailable. Apply the administrative-location migration.' },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json({ ok: false, message: 'Could not update shop settings.' }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -98,7 +183,15 @@ export async function POST(request: Request) {
     const name = String(body.name ?? '').trim();
     const ownerName = String(body.ownerName ?? '').trim();
     const password = typeof body.password === 'string' ? body.password : '';
-    const village = String(body.village ?? 'Nyabugogo');
+    const rawLocation = body.location && typeof body.location === 'object' ? body.location : {};
+    const locationSelection = {
+      provinceId: String(rawLocation.provinceId ?? ''),
+      districtId: String(rawLocation.districtId ?? ''),
+      sectorId: String(rawLocation.sectorId ?? ''),
+      cellId: String(rawLocation.cellId ?? ''),
+      villageId: String(rawLocation.villageId ?? ''),
+    };
+    const customVillageName = typeof body.customVillageName === 'string' ? body.customVillageName : undefined;
     if (!phone || !name || !ownerName || !password || !email) {
       return NextResponse.json({ ok: false, message: 'Shop name, owner name, email, phone number, and password are required.' }, { status: 400 });
     }
@@ -109,7 +202,6 @@ export async function POST(request: Request) {
     if (password.length < 8 || password.length > 128) {
       return NextResponse.json({ ok: false, message: 'Password must be between 8 and 128 characters.' }, { status: 400 });
     }
-
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
     const { data: existing, error: existingError } = await supabase.from('shops').select('id').eq('phone', phone).maybeSingle();
     if (existingError) return NextResponse.json({ ok: false, message: existingError.message }, { status: 500 });
@@ -134,14 +226,31 @@ export async function POST(request: Request) {
     if (existingEmail) return NextResponse.json({ ok: false, message: 'This email address is already registered.' }, { status: 409 });
 
     const freePlan = await getPlanByTier('free');
+    const location = await resolveShopLocation(locationSelection, customVillageName);
+    if (!location) {
+      return NextResponse.json({ ok: false, message: 'Select a valid district, sector, cell, and village.' }, { status: 400 });
+    }
+
     const { data: shop, error } = await supabase.from('shops').insert({
       phone,
       name,
-      village,
+      village: location.village,
+      province_id: location.provinceId,
+      province: location.province,
+      district_id: location.districtId,
+      sector_id: location.sectorId,
+      cell_id: location.cellId,
+      village_id: location.villageId,
+      district: location.district,
+      sector: location.sector,
+      cell: location.cell,
       plan: 'free',
       credits: freePlan.credits,
     }).select('*').single();
-    if (error || !shop) return NextResponse.json({ ok: false, message: error?.message ?? 'Could not create shop' }, { status: 500 });
+    if (error || !shop) {
+      if (location.createdCustomVillageId) await removeCustomShopVillage(location.createdCustomVillageId);
+      return NextResponse.json({ ok: false, message: error?.message ?? 'Could not create shop' }, { status: 500 });
+    }
 
     const { data: user, error: userError } = await supabase.from('users').insert({
       shop_id: shop.id,
@@ -154,6 +263,7 @@ export async function POST(request: Request) {
     if (userError || !user) {
       const { error: cleanupError } = await supabase.from('shops').delete().eq('id', shop.id);
       if (cleanupError) console.error('Could not remove shop after owner account creation failed', cleanupError);
+      if (location.createdCustomVillageId) await removeCustomShopVillage(location.createdCustomVillageId);
       return NextResponse.json({ ok: false, message: userError?.message ?? 'Could not create owner account.' }, { status: 500 });
     }
 
@@ -167,6 +277,12 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     console.error('Shop route failed', error);
+    if (error instanceof CustomVillageStorageUnavailableError) {
+      return NextResponse.json(
+        { ok: false, message: 'Custom village storage is unavailable. Apply the administrative-location migration.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ ok: false, error: 'Shop request failed' }, { status: 500 });
   }
 }

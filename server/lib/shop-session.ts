@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 export const SHOP_SESSION_COOKIE = 'noza_shop_session';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
-type ShopSession = {
+export type ShopSession = {
   shopId: string;
   phone: string;
   expiresAt: number;

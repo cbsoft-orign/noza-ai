@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { ensureActiveShop, forbiddenForWorkersResponse, isShopOwner, readShopSession } from '@/lib/shop-session';
+import { resolveSaleAttribution } from '@/lib/sale-attribution';
 import { getPlanByTier } from '@/lib/plans';
 import { normalizeProductName } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
@@ -438,11 +439,19 @@ async function handleVoiceCommandPost(
           return NextResponse.json({ ok: false, message: `Stock ntihagije. Hasigaye ${formatUnitAmount(Number(product.quantity), product.unit)}.` }, { status: 409 });
         }
         const profit = command.quantity * (Number(product.selling_price) - Number(product.buying_price));
+        const attributionResult = await resolveSaleAttribution(session, body.sold_by, body.sold_by_user_id);
+        if (!attributionResult.ok) {
+          return NextResponse.json(
+            { ok: false, message: attributionResult.message },
+            { status: attributionResult.status },
+          );
+        }
         const { data: saleId, error: saleError } = await supabase.rpc('record_shop_cash_sale', {
           p_shop_id: session.shopId,
           p_product_id: product.id,
           p_quantity: command.quantity,
-          p_sold_by: 'owner',
+          p_sold_by: attributionResult.attribution.soldBy,
+          p_sold_by_user_id: attributionResult.attribution.soldByUserId,
         });
         if (saleError) {
           console.error('Voice cash sale could not be recorded', saleError);

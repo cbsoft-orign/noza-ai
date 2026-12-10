@@ -4,6 +4,7 @@ import { isDiscreteProductUnit } from '@/lib/product-units';
 import { supabase } from '@/lib/supabase';
 import { normalizePhone } from '@/lib/store';
 import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { resolveSaleAttribution } from '@/lib/sale-attribution';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_ORDER_LINES = 20;
@@ -248,11 +249,19 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  const attributionResult = await resolveSaleAttribution(auth.session);
+  if (!attributionResult.ok) {
+    return NextResponse.json(
+      { ok: false, message: attributionResult.message },
+      { status: attributionResult.status },
+    );
+  }
   const { data: result, error } = await supabase.rpc('confirm_customer_order', {
     p_order_id: orderId,
     p_shop_id: auth.session.shopId,
     p_reviewed_by: auth.session.phone,
-    p_sold_by: auth.session.role === 'worker' ? 'worker' : 'owner',
+    p_sold_by: attributionResult.attribution.soldBy,
+    p_sold_by_user_id: attributionResult.attribution.soldByUserId,
   });
   if (error) {
     console.error('Customer order confirmation failed', error);
@@ -266,6 +275,9 @@ export async function PATCH(request: NextRequest) {
   }
   if (result === 'PAYMENT_REQUIRED') {
     return NextResponse.json({ ok: false, message: 'PawaPay must confirm payment before this sale can be completed.' }, { status: 409 });
+  }
+  if (result === 'INVALID_WORKER') {
+    return NextResponse.json({ ok: false, message: 'Staff access is no longer active.' }, { status: 401 });
   }
   if (result !== 'CONFIRMED') {
     return NextResponse.json({ ok: false, message: 'Order was not found for this shop.' }, { status: 404 });

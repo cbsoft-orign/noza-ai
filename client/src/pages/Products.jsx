@@ -167,7 +167,7 @@ export default function Products() {
       </div>
 
       {/* Free Plan Meter */}
-      {isOwner && <div
+      {isOwner && shop.plan === 'free' && <div
         className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}

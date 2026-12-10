@@ -1,1 +1,10 @@
-{}
+{
+  "/api/shop/route": "app/api/shop/route.js",
+  "/api/payments/route": "app/api/payments/route.js",
+  "/api/plans/route": "app/api/plans/route.js",
+  "/api/customer-orders/route": "app/api/customer-orders/route.js",
+  "/api/team/route": "app/api/team/route.js",
+  "/api/payouts/route": "app/api/payouts/route.js",
+  "/api/auth/logout/route": "app/api/auth/logout/route.js",
+  "/api/locations/route": "app/api/locations/route.js"
+}

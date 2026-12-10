@@ -59,6 +59,15 @@ function normalizeShop(raw: Record<string, unknown>): Shop {
     phone: String(raw.phone ?? ''),
     name: String(raw.name ?? 'Unnamed Shop'),
     village: String(raw.village ?? 'Kigali'),
+    province_id: raw.province_id ? String(raw.province_id) : null,
+    district_id: raw.district_id ? String(raw.district_id) : null,
+    sector_id: raw.sector_id ? String(raw.sector_id) : null,
+    cell_id: raw.cell_id ? String(raw.cell_id) : null,
+    village_id: raw.village_id ? String(raw.village_id) : null,
+    province: raw.province ? String(raw.province) : null,
+    district: raw.district ? String(raw.district) : null,
+    sector: raw.sector ? String(raw.sector) : null,
+    cell: raw.cell ? String(raw.cell) : null,
     created_at: String(raw.created_at ?? new Date().toISOString()),
     plan: planVal,
     credits: Number(raw.credits ?? 0),
@@ -992,6 +1001,15 @@ export async function getAdminShopDetail(shopId: string) {
 export async function createAdminShop(input: {
   name: string;
   phone: string;
+  provinceId: string;
+  districtId: string;
+  sectorId: string;
+  cellId: string;
+  villageId: string;
+  province: string;
+  district: string;
+  sector: string;
+  cell: string;
   village: string;
   ownerName?: string;
   plan?: Plan;
@@ -1004,7 +1022,7 @@ export async function createAdminShop(input: {
     return { ok: false, statusCode: 400, message: 'A valid shop phone number is required.' };
   }
   const name = input.name.trim();
-  const village = input.village.trim() || 'Kigali';
+  const { provinceId, districtId, sectorId, cellId, villageId, province, district, sector, cell, village } = input;
   const plan: Plan = input.plan ?? 'free';
   const planConfig = await getPlanByTier(plan);
   const credits =
@@ -1030,6 +1048,15 @@ export async function createAdminShop(input: {
       phone,
       name,
       village,
+      province_id: provinceId,
+      district_id: districtId,
+      sector_id: sectorId,
+      cell_id: cellId,
+      village_id: villageId,
+      province,
+      district,
+      sector,
+      cell,
       created_at: new Date().toISOString(),
       plan,
       credits,
@@ -1052,7 +1079,7 @@ export async function createAdminShop(input: {
       action: 'shop_created',
       targetType: 'shop',
       targetId: shop.id,
-      details: { shop_name: shop.name, shop_phone: shop.phone, village, plan, credits, status },
+      details: { shop_name: shop.name, shop_phone: shop.phone, province, district, sector, cell, village, plan, credits, status },
     });
     return { ok: true, statusCode: 201, shop };
   }
@@ -1069,6 +1096,15 @@ export async function createAdminShop(input: {
       phone,
       name,
       village,
+      province_id: provinceId,
+      district_id: districtId,
+      sector_id: sectorId,
+      cell_id: cellId,
+      village_id: villageId,
+      province,
+      district,
+      sector,
+      cell,
       plan,
       credits,
       status,
@@ -1085,6 +1121,15 @@ export async function createAdminShop(input: {
         phone,
         name,
         village,
+        province_id: provinceId,
+        district_id: districtId,
+        sector_id: sectorId,
+        cell_id: cellId,
+        village_id: villageId,
+        province,
+        district,
+        sector,
+        cell,
         plan,
         credits,
       })
@@ -1118,7 +1163,7 @@ export async function createAdminShop(input: {
     action: 'shop_created',
     targetType: 'shop',
     targetId: shop.id,
-    details: { shop_name: shop.name, shop_phone: shop.phone, village, plan, credits, status },
+    details: { shop_name: shop.name, shop_phone: shop.phone, district, sector, cell, village, plan, credits, status },
   });
 
   return { ok: true, statusCode: 201, shop };
@@ -1128,7 +1173,6 @@ export async function updateAdminShop(input: {
   shopId: string;
   name?: string;
   phone?: string;
-  village?: string;
   credits?: number;
   creditsDelta?: number;
   plan?: Plan;
@@ -1163,12 +1207,6 @@ export async function updateAdminShop(input: {
       changes.previousPhone = shop.phone;
       shop.phone = normalizedPhone;
       changes.phone = normalizedPhone;
-      profileChanged = true;
-    }
-    if (input.village !== undefined && input.village.trim() && input.village.trim() !== shop.village) {
-      changes.previousVillage = shop.village;
-      shop.village = input.village.trim();
-      changes.village = shop.village;
       profileChanged = true;
     }
     if (typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0) {
@@ -1261,12 +1299,6 @@ export async function updateAdminShop(input: {
     changes.phone = normalizedPhone;
     profileChanged = true;
   }
-  if (input.village !== undefined && input.village.trim() && input.village.trim() !== current.village) {
-    patch.village = input.village.trim();
-    changes.previousVillage = current.village;
-    changes.village = patch.village;
-    profileChanged = true;
-  }
 
   if (typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0) {
     const nextCredits = Math.round(input.credits);
@@ -1321,7 +1353,6 @@ export async function updateAdminShop(input: {
     const corePatch: Record<string, unknown> = {};
     if (patch.name !== undefined) corePatch.name = patch.name;
     if (patch.phone !== undefined) corePatch.phone = patch.phone;
-    if (patch.village !== undefined) corePatch.village = patch.village;
     if (patch.credits !== undefined) corePatch.credits = patch.credits;
     if (patch.plan !== undefined) corePatch.plan = patch.plan;
 

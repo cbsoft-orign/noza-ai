@@ -1,48 +1,88 @@
 import { useRef, useState } from 'react';
-import { Store, Globe, CheckCircle2, RefreshCw, Server, MapPin, Phone, Copy, QrCode } from 'lucide-react';
+import { Store, Globe, CheckCircle2, MapPin, Phone, Copy, QrCode } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import logoImg from '../assets/nozalogo_b2dda888.png';
 import { useApp } from '../context/useApp';
 import { getTranslations } from '../data/translations';
 import { apiUrl } from '../api';
+import RwandaLocationPicker from '../components/common/RwandaLocationPicker';
+
+function getShopLocation(shop) {
+  return {
+    provinceId: shop.province_id || '',
+    districtId: shop.district_id || '',
+    sectorId: shop.sector_id || '',
+    cellId: shop.cell_id || '',
+    villageId: shop.village_id || '',
+    province: shop.province || '',
+    district: shop.district || '',
+    sector: shop.sector || '',
+    cell: shop.cell || '',
+    village: shop.village || '',
+    customVillage: false,
+    customVillageName: '',
+  };
+}
 
 export default function Settings() {
-  const { shop, setShop, lang, setLang, backendStatus, theme } = useApp();
+  const { shop, setShop, user, lang, setLang, theme } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
+  const isShopOwner = user.role !== 'worker';
   const [shopName, setShopName] = useState(shop.name);
-  const [village, setVillage] = useState(shop.village);
+  const [location, setLocation] = useState(() => getShopLocation(shop));
   const [success, setSuccess] = useState(false);
-  const [checkingBackend, setCheckingBackend] = useState(false);
-  const [currentBackendStatus, setCurrentBackendStatus] = useState(backendStatus);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [shareMessage, setShareMessage] = useState('');
   const qrCanvasRef = useRef(null);
   const shopUrl = shop.id ? `${window.location.origin}/shop/${shop.id}` : '';
 
-  const translatedBackendStatus =
-    currentBackendStatus === 'connected'
-      ? t.settings.statusConnected
-      : currentBackendStatus === 'offline'
-      ? t.settings.statusOffline
-      : t.settings.statusChecking;
-
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setShop((prev) => ({ ...prev, name: shopName, village }));
-    setSuccess(true);
-    setTimeout(() => setSuccess(false), 4000);
-  };
+    if (!isShopOwner) return;
+    setSuccess(false);
+    setSaveError('');
+    if (!location.provinceId || !location.districtId || !location.sectorId || !location.cellId ||
+      (!location.villageId && location.customVillageName.trim().length < 2)) {
+      setSaveError(t.auth.selectFullLocation);
+      return;
+    }
 
-  const checkConnection = async () => {
-    setCheckingBackend(true);
+    setSaving(true);
     try {
-      const res = await fetch(apiUrl('/api/health'));
-      const data = await res.json();
-      setCurrentBackendStatus(data.ok ? 'connected' : 'offline');
-    } catch {
-      setCurrentBackendStatus('offline');
+      const response = await fetch(apiUrl('/api/shop'), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: shopName,
+          location: {
+            provinceId: location.provinceId,
+            districtId: location.districtId,
+            sectorId: location.sectorId,
+            cellId: location.cellId,
+            villageId: location.villageId,
+          },
+          customVillageName: location.customVillage ? location.customVillageName.trim() : undefined,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload?.ok) {
+        setSaveError(payload?.message || t.settings.updateFailed);
+        return;
+      }
+
+      setShop(payload.shop);
+      setShopName(payload.shop.name);
+      setLocation(getShopLocation(payload.shop));
+      setSuccess(true);
+      window.setTimeout(() => setSuccess(false), 4000);
+    } catch (error) {
+      console.error('Shop settings save failed', error);
+      setSaveError(t.settings.updateFailed);
     } finally {
-      setCheckingBackend(false);
+      setSaving(false);
     }
   };
 
@@ -265,7 +305,12 @@ export default function Settings() {
                 <input
                   type="text"
                   value={shopName}
-                  onChange={(e) => setShopName(e.target.value)}
+                  onChange={(e) => {
+                    setShopName(e.target.value);
+                    setSuccess(false);
+                    setSaveError('');
+                  }}
+                  disabled={!isShopOwner || saving}
                   className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
                     dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
@@ -276,22 +321,49 @@ export default function Settings() {
 
             <div>
               <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-                {t.settings.villageLabel}
+                {t.auth.shopLocationLabel}
               </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <select
-                  value={village}
-                  onChange={(e) => setVillage(e.target.value)}
-                  className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
-                  }`}
-                >
-                  <option value="Nyabugogo">{t.auth.villages.Nyabugogo}</option>
-                  <option value="Kicukiro">{t.auth.villages.Kicukiro}</option>
-                  <option value="Kimironko">{t.auth.villages.Kimironko}</option>
-                </select>
-              </div>
+              {isShopOwner ? (
+                <RwandaLocationPicker
+                  value={location}
+                  onChange={(nextLocation) => {
+                    setLocation(nextLocation);
+                    setSuccess(false);
+                    setSaveError('');
+                  }}
+                  dark={dark}
+                  disabled={saving}
+                  labels={{
+                    province: t.auth.provinceLabel,
+                    district: t.auth.districtLabel,
+                    sector: t.auth.sectorLabel,
+                    cell: t.auth.cellLabel,
+                    village: t.auth.villageLabel,
+                    selectProvince: t.auth.selectProvince,
+                    selectDistrict: t.auth.selectDistrict,
+                    selectSector: t.auth.selectSector,
+                    selectCell: t.auth.selectCell,
+                    selectVillage: t.auth.selectVillage,
+                    villageNotListed: t.auth.villageNotListed,
+                    customVillageName: t.auth.customVillageName,
+                    loading: t.auth.locationLoading,
+                    loadError: t.auth.locationLoadError,
+                    customVillageUnavailable: t.auth.customVillageUnavailable,
+                  }}
+                />
+              ) : (
+                <div className="relative">
+                  <MapPin className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={[shop.village, shop.cell, shop.sector, shop.district, shop.province].filter(Boolean).join(', ')}
+                    readOnly
+                    className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm border ${
+                      dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    }`}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -312,18 +384,25 @@ export default function Settings() {
             </div>
           </div>
 
+          {saveError && (
+            <p role="alert" className="text-sm font-medium text-rose-500">
+              {saveError}
+            </p>
+          )}
+
           <div className="flex items-center justify-end pt-3">
             <button
               type="submit"
-              className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 active:scale-95"
+              disabled={!isShopOwner || saving}
+              className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {t.settings.saveChanges}
+              {saving ? t.settings.savingChanges : t.settings.saveChanges}
             </button>
           </div>
         </form>
       </div>
 
-      {/* Integration & Language Settings */}
+      {/* Language Settings */}
       <div
         className={`border rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-6 shadow-sm transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
@@ -334,74 +413,41 @@ export default function Settings() {
             <Globe className="w-5 h-5" />
           </div>
           <h3 className={`font-bold text-base sm:text-lg ${dark ? 'text-white' : 'text-slate-900'}`}>
-            {t.settings.langAndBackend}
+            {t.settings.languageSettings}
           </h3>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-              {t.settings.defaultLangLabel}
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
-                  lang === 'en'
-                    ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
-                    : dark
-                    ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
-                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {t.common.english}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('rw')}
-                className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
-                  lang === 'rw'
-                    ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
-                    : dark
-                    ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
-                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {t.common.kinyarwanda}
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
-                {t.settings.backendStatusLabel}
-              </label>
-              <button
-                type="button"
-                onClick={checkConnection}
-                disabled={checkingBackend}
-                className="text-[11px] text-[#08D9C0] hover:underline flex items-center gap-1 font-semibold"
-              >
-                <RefreshCw className={`w-3 h-3 ${checkingBackend ? 'animate-spin' : ''}`} />
-                {lang === 'rw' ? 'Ongera ugenzure' : 'Recheck'}
-              </button>
-            </div>
-            <div
-              className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${
-                dark ? 'bg-[#07090A] border-[#202829] text-[#B4BABB]' : 'bg-slate-50 border-slate-200 text-slate-600'
+        <div className="max-w-md">
+          <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+            {t.settings.defaultLangLabel}
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
+                lang === 'en'
+                  ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
+                  : dark
+                  ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
+                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
               }`}
             >
-              <span className="flex items-center gap-2">
-                <Server className="w-4 h-4 text-slate-400" />
-                {t.settings.proxyLabel}
-              </span>
-              <span className="text-[#08D9C0] font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#08D9C0] animate-pulse" />
-                {translatedBackendStatus}
-              </span>
-            </div>
+              {t.common.english}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('rw')}
+              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
+                lang === 'rw'
+                  ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
+                  : dark
+                  ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
+                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              {t.common.kinyarwanda}
+            </button>
           </div>
         </div>
       </div>

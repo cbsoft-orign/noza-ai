@@ -2,6 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Search, RefreshCw, Download, X, ShieldAlert, CheckCircle2, Plus, Minus, Trash2, Pencil } from 'lucide-react';
 import { adminFetch, downloadCsvFile } from '../../context/adminApi';
+import RwandaLocationPicker from '../../components/common/RwandaLocationPicker';
+
+const EMPTY_LOCATION = {
+  provinceId: '', districtId: '', sectorId: '', cellId: '', villageId: '',
+  province: '', district: '', sector: '', cell: '', village: '',
+  customVillage: false, customVillageName: '',
+};
 
 export default function AdminShops() {
   const { dark, t } = useOutletContext();
@@ -19,16 +26,15 @@ export default function AdminShops() {
   const [customCreditsDelta, setCustomCreditsDelta] = useState(25);
   const [planOverride, setPlanOverride] = useState('free');
   const [suspendReason, setSuspendReason] = useState('');
-  const [editProfile, setEditProfile] = useState({ name: '', phone: '', village: '', credits: 0 });
+  const [editProfile, setEditProfile] = useState({ name: '', phone: '', credits: 0 });
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
-
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({
     name: '',
     phone: '',
-    village: 'Nyabugogo',
+    location: { ...EMPTY_LOCATION },
     ownerName: '',
     plan: 'free',
     credits: 20,
@@ -43,8 +49,6 @@ export default function AdminShops() {
   }, [query]);
 
   const loadShops = useCallback(async () => {
-    setLoading(true);
-    setListError('');
     try {
       const params = new URLSearchParams();
       params.set('plan', planFilter);
@@ -53,6 +57,7 @@ export default function AdminShops() {
       const { res, data: payload } = await adminFetch(`/api/admin/shops?${params.toString()}`);
       if (res.ok && payload?.ok) {
         setData(payload);
+        setListError('');
       } else if (res.status !== 401) {
         setListError(payload?.message || 'Unable to load shops directory.');
       }
@@ -83,7 +88,6 @@ export default function AdminShops() {
         setEditProfile({
           name: payload.shop.name || '',
           phone: payload.shop.phone || '',
-          village: payload.shop.village || '',
           credits: Number(payload.shop.credits ?? 0),
         });
       } else if (res.status !== 401) {
@@ -100,13 +104,29 @@ export default function AdminShops() {
     e.preventDefault();
     setCreating(true);
     setListBanner(null);
+    if (!createForm.location.provinceId || !createForm.location.districtId ||
+      !createForm.location.sectorId || !createForm.location.cellId ||
+      (!createForm.location.villageId && createForm.location.customVillageName.trim().length < 2)) {
+      setListBanner({ type: 'error', text: t.auth.selectFullLocation });
+      setCreating(false);
+      return;
+    }
     try {
       const { res, data: payload } = await adminFetch('/api/admin/shops', {
         method: 'POST',
         body: JSON.stringify({
           name: createForm.name,
           phone: createForm.phone,
-          village: createForm.village,
+          location: {
+            provinceId: createForm.location.provinceId,
+            districtId: createForm.location.districtId,
+            sectorId: createForm.location.sectorId,
+            cellId: createForm.location.cellId,
+            villageId: createForm.location.villageId,
+          },
+          customVillageName: createForm.location.customVillage
+            ? createForm.location.customVillageName.trim()
+            : undefined,
           ownerName: createForm.ownerName || undefined,
           plan: createForm.plan,
           credits: Number(createForm.credits),
@@ -118,7 +138,7 @@ export default function AdminShops() {
         setCreateForm({
           name: '',
           phone: '',
-          village: 'Nyabugogo',
+          location: { ...EMPTY_LOCATION },
           ownerName: '',
           plan: 'free',
           credits: 20,
@@ -243,7 +263,10 @@ export default function AdminShops() {
           </button>
           <button
             type="button"
-            onClick={loadShops}
+            onClick={() => {
+              setLoading(true);
+              loadShops();
+            }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${
               dark ? 'bg-[#101516] border-[#202829] text-slate-200 hover:border-[#08D9C0]' : 'bg-white border-slate-200 text-slate-700 hover:border-[#087E73]'
             }`}
@@ -372,7 +395,7 @@ export default function AdminShops() {
                         {shop.name}
                       </p>
                       <p className={`text-xs font-mono ${mutedText}`}>
-                        {shop.phone} · {shop.village}
+                        {shop.phone} · {[shop.village, shop.cell, shop.sector, shop.district].filter(Boolean).join(', ')}
                       </p>
                     </td>
                     <td className="py-3 px-4 capitalize font-medium">{shop.plan}</td>
@@ -416,7 +439,9 @@ export default function AdminShops() {
               <div>
                 <h2 className="text-lg font-extrabold">{detail?.shop?.name || 'Shop Controls'}</h2>
                 <p className={`text-xs font-mono mt-0.5 ${mutedText}`}>
-                  {detail?.shop ? `${detail.shop.phone} · ${detail.shop.village}` : 'Loading...'}
+                  {detail?.shop
+                    ? `${detail.shop.phone} · ${[detail.shop.village, detail.shop.cell, detail.shop.sector, detail.shop.district].filter(Boolean).join(', ')}`
+                    : 'Loading...'}
                 </p>
               </div>
               <button
@@ -483,7 +508,6 @@ export default function AdminShops() {
                       {
                         name: editProfile.name,
                         phone: editProfile.phone,
-                        village: editProfile.village,
                         credits: Number(editProfile.credits),
                       },
                       'Shop profile saved.'
@@ -523,16 +547,10 @@ export default function AdminShops() {
                       />
                     </div>
                     <div>
-                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Village / Market</label>
-                      <input
-                        type="text"
-                        required
-                        value={editProfile.village}
-                        onChange={(e) => setEditProfile((p) => ({ ...p, village: e.target.value }))}
-                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm ${
-                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
-                        }`}
-                      />
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Shop Location</label>
+                      <p className={`px-3 py-2 text-xs sm:text-sm ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        {[detail.shop.village, detail.shop.cell, detail.shop.sector, detail.shop.district].filter(Boolean).join(', ')}
+                      </p>
                     </div>
                     <div>
                       <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Credits Balance</label>
@@ -835,17 +853,30 @@ export default function AdminShops() {
                   }`}
                 />
               </div>
-              <div>
-                <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Village / Market</label>
-                <input
-                  type="text"
-                  required
-                  value={createForm.village}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, village: e.target.value }))}
-                  placeholder="Nyabugogo"
-                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
-                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
-                  }`}
+              <div className="sm:col-span-2">
+                <p className={`mb-2 text-xs font-semibold ${mutedText}`}>{t.auth.shopLocationLabel}</p>
+                <RwandaLocationPicker
+                  value={createForm.location}
+                  onChange={(location) => setCreateForm((form) => ({ ...form, location }))}
+                  dark={dark}
+                  disabled={creating}
+                  labels={{
+                    province: t.auth.provinceLabel,
+                    district: t.auth.districtLabel,
+                    sector: t.auth.sectorLabel,
+                    cell: t.auth.cellLabel,
+                    village: t.auth.villageLabel,
+                    selectProvince: t.auth.selectProvince,
+                    selectDistrict: t.auth.selectDistrict,
+                    selectSector: t.auth.selectSector,
+                    selectCell: t.auth.selectCell,
+                    selectVillage: t.auth.selectVillage,
+                    villageNotListed: t.auth.villageNotListed,
+                    customVillageName: t.auth.customVillageName,
+                    loading: t.auth.locationLoading,
+                    loadError: t.auth.locationLoadError,
+                    customVillageUnavailable: t.auth.customVillageUnavailable,
+                  }}
                 />
               </div>
               <div>

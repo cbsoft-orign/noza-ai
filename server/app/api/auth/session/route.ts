@@ -6,6 +6,7 @@ import {
 } from '@/lib/shop-session';
 import { db } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
+import { getRwandaCellAddress } from '@/lib/rwanda-locations';
 
 export async function GET(request: NextRequest) {
   const session = readShopSession(request);
@@ -21,6 +22,12 @@ export async function GET(request: NextRequest) {
   }
   const override = db.shopOverrides?.[shop.id];
   const effectiveShop = override ? { ...shop, ...override } : shop;
+  const locationAddress = typeof shop.cell_id === 'string' ? getRwandaCellAddress(shop.cell_id) : null;
+  const shopWithProvince = {
+    ...effectiveShop,
+    province_id: effectiveShop.province_id ?? locationAddress?.provinceId ?? null,
+    province: effectiveShop.province ?? locationAddress?.province ?? null,
+  };
 
   const { data: user, error: userError } = await supabase
     .from('users')
@@ -36,8 +43,8 @@ export async function GET(request: NextRequest) {
     ok: true,
     authenticated: true,
     shop: session.role === 'worker'
-      ? { id: effectiveShop.id, name: effectiveShop.name, village: effectiveShop.village }
-      : effectiveShop,
+      ? { id: shopWithProvince.id, name: shopWithProvince.name, village: shopWithProvince.village }
+      : shopWithProvince,
     user: user ?? { id: '', shop_id: shop.id, phone: session.phone, role: 'owner', name: shop.name },
   });
 }

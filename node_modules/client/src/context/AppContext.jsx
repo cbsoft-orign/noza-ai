@@ -238,7 +238,7 @@ export function AppProvider({ children }) {
     }
   };
 
-  const recordSale = async (productId, qty, soldBy = user.role) => {
+  const recordSale = async (productId, qty, soldBy = user.role, soldByUserId) => {
     const t = getTranslations(lang);
     const product = products.find((p) => String(p.id) === String(productId));
     if (!product) return false;
@@ -247,7 +247,13 @@ export function AppProvider({ children }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ shop_id: shop.id, product_id: product.id, quantity: qty, sold_by: soldBy }),
+        body: JSON.stringify({
+          shop_id: shop.id,
+          product_id: product.id,
+          quantity: qty,
+          sold_by: soldBy,
+          sold_by_user_id: soldByUserId,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {

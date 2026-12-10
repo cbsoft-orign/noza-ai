@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { readAdminSession, verifyAdminMutationOrigin } from '@/lib/admin-auth';
-import { updatePaymentPlan } from '@/lib/plans';
-import type { PlanTierId } from '@/lib/store';
+import { deletePaymentPlan, updatePaymentPlan } from '@/lib/plans';
 
 const UpdatePlanSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -28,8 +27,8 @@ export async function PATCH(
   }
 
   const rawId = String(context.params?.id ?? '').trim();
-  if (rawId !== 'free' && rawId !== 'daily' && rawId !== 'monthly') {
-    return NextResponse.json({ ok: false, message: 'Valid plan ID (free, daily, monthly) is required.' }, { status: 400 });
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(rawId)) {
+    return NextResponse.json({ ok: false, message: 'A valid payment plan ID is required.' }, { status: 400 });
   }
 
   try {
@@ -43,7 +42,7 @@ export async function PATCH(
     }
 
     const result = await updatePaymentPlan({
-      id: rawId as PlanTierId,
+      id: rawId,
       ...parsed.data,
       adminEmail: session.email,
     });
@@ -56,5 +55,34 @@ export async function PATCH(
   } catch (error) {
     console.error('Admin plan update failed', error);
     return NextResponse.json({ ok: false, message: 'Failed to update payment plan.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: { id: string } }
+) {
+  const session = readAdminSession(request);
+  if (!session) {
+    return NextResponse.json({ ok: false, message: 'Super Admin authentication required.' }, { status: 401 });
+  }
+  if (!verifyAdminMutationOrigin(request)) {
+    return NextResponse.json({ ok: false, message: 'Forbidden origin' }, { status: 403 });
+  }
+
+  const rawId = String(context.params?.id ?? '').trim();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(rawId)) {
+    return NextResponse.json({ ok: false, message: 'A valid payment plan ID is required.' }, { status: 400 });
+  }
+
+  try {
+    const result = await deletePaymentPlan({ id: rawId, adminEmail: session.email });
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, message: result.message }, { status: result.statusCode });
+    }
+    return NextResponse.json({ ok: true, plans: result.plans });
+  } catch (error) {
+    console.error('Admin plan deletion failed', error);
+    return NextResponse.json({ ok: false, message: 'Failed to delete payment plan.' }, { status: 500 });
   }
 }

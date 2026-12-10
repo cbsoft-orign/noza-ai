@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AtSign, Lock, ArrowRight, Sun, Moon } from 'lucide-react';
+import { AtSign, Lock, ArrowRight, Sun, Moon, HelpCircle, Search, X } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
@@ -16,6 +16,26 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpQuery, setHelpQuery] = useState('');
+
+  useEffect(() => {
+    if (!helpOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setHelpOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [helpOpen]);
+
+  const helpArticles = (t.auth.helpCenterQuestions ?? []).filter((article) =>
+    `${article.question} ${article.answer}`.toLocaleLowerCase().includes(helpQuery.trim().toLocaleLowerCase())
+  );
+
+  const openHelpCenter = () => {
+    setHelpQuery('');
+    setHelpOpen(true);
+  };
 
   const handleSignIn = async (e) => {
     e.preventDefault();
@@ -147,17 +167,110 @@ export default function SignIn() {
               {t.auth.createShopLink}
             </button>
           </p>
-          <p>
-            <button
-              type="button"
-              onClick={() => navigate('/admin/login')}
-              className={`text-xs font-medium hover:underline ${dark ? 'text-slate-500 hover:text-[#08d9c0]' : 'text-slate-500 hover:text-[#087e73]'}`}
-            >
-              {t?.admin?.portalName || 'Super Admin'}
-            </button>
-          </p>
+          <button
+            type="button"
+            onClick={openHelpCenter}
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold hover:underline ${dark ? 'text-[#08d9c0]' : 'text-[#087e73]'}`}
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            {t.auth.helpCenter}
+          </button>
         </div>
       </div>
+
+      {helpOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHelpOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="help-center-title"
+            className={`w-full max-w-xl max-h-[85vh] overflow-hidden rounded-2xl sm:rounded-3xl border shadow-2xl ${
+              dark ? 'bg-[#111516] border-[#202829] text-white' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-4 p-5 sm:p-6 border-b border-slate-200/70 dark:border-[#202829]">
+              <div>
+                <h2 id="help-center-title" className="text-xl font-extrabold">{t.auth.helpCenter}</h2>
+                <p className={`mt-1 text-sm ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  {t.auth.helpCenterSubtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                aria-label={t.auth.helpCenterClose}
+                className={`rounded-lg p-2 transition ${dark ? 'text-slate-400 hover:bg-white/5 hover:text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[calc(85vh-88px)] overflow-y-auto p-5 sm:p-6 space-y-5">
+              <label className="relative block">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="search"
+                  value={helpQuery}
+                  onChange={(event) => setHelpQuery(event.target.value)}
+                  placeholder={t.auth.helpCenterSearchPlaceholder}
+                  className={`w-full rounded-xl border py-3 pl-10 pr-4 text-sm focus:border-[#08D9C0] focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 ${
+                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+
+              <div className="space-y-2">
+                {helpArticles.length ? helpArticles.map((article) => (
+                  <details
+                    key={article.question}
+                    className={`group rounded-xl border px-4 py-3 ${dark ? 'border-[#202829] bg-[#0b0f10]' : 'border-slate-200 bg-slate-50'}`}
+                  >
+                    <summary className="cursor-pointer list-none pr-6 text-sm font-bold marker:hidden">
+                      {article.question}
+                    </summary>
+                    <p className={`mt-2 text-sm leading-relaxed ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+                      {article.answer}
+                    </p>
+                  </details>
+                )) : (
+                  <p className={`rounded-xl border p-4 text-sm ${dark ? 'border-[#202829] text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                    {t.auth.helpCenterNoResults}
+                  </p>
+                )}
+              </div>
+
+              <div className={`border-t pt-4 ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
+                <h3 className={`mb-3 text-xs font-bold uppercase tracking-wider ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {t.auth.helpCenterQuickLinks}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/forgot-password')}
+                    className="rounded-xl bg-[#08D9C0]/15 px-3.5 py-2 text-xs font-bold text-[#087e73] transition hover:bg-[#08D9C0]/25 dark:text-[#08d9c0]"
+                  >
+                    {t.auth.helpCenterResetPassword}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/signup')}
+                    className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                      dark ? 'border-[#202829] text-slate-200 hover:border-[#08D9C0]' : 'border-slate-200 text-slate-700 hover:border-[#087E73]'
+                    }`}
+                  >
+                    {t.auth.helpCenterCreateShop}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

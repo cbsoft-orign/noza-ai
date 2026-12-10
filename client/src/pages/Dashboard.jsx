@@ -4,10 +4,11 @@ import SalesLineChart from '../components/charts/SalesLineChart';
 import StockDonutChart from '../components/charts/StockDonutChart';
 import RecentActivities from '../components/dashboard/RecentActivities';
 import QuickActions from '../components/dashboard/QuickActions';
+import SubscriptionStatus from '../components/dashboard/SubscriptionStatus';
 import { useApp } from '../context/useApp';
 import { useNavigate } from 'react-router-dom';
 export default function Dashboard() {
-  const { user, products, theme, lang } = useApp();
+  const { user, products, theme, lang, shop } = useApp();
   const navigate = useNavigate();
   const dark = theme === 'dark';
 
@@ -32,6 +33,9 @@ export default function Dashboard() {
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-fadeIn">
       <WelcomeHeader />
+      {user.role === 'owner' && (
+        <SubscriptionStatus shop={shop} theme={theme} lang={lang} />
+      )}
       <StatisticsSection />
 
       {/* Chart Row */}

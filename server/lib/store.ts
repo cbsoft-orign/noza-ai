@@ -2,7 +2,7 @@ import type { ProductUnit } from '@/lib/product-units';
 
 export type Plan = 'free' | 'daily' | 'monthly';
 
-export type PlanTierId = Plan;
+export type PlanTierId = string;
 
 export type PaymentPlanConfig = {
   id: PlanTierId;
@@ -24,6 +24,15 @@ export type Shop = {
   phone: string;
   name: string;
   village: string;
+  province_id?: string | null;
+  district_id?: string | null;
+  sector_id?: string | null;
+  cell_id?: string | null;
+  village_id?: string | null;
+  province?: string | null;
+  district?: string | null;
+  sector?: string | null;
+  cell?: string | null;
   created_at: string;
   plan: Plan;
   credits: number;
@@ -131,6 +140,12 @@ export type PaymentRuntimeOverride = {
   review_note?: string | null;
 };
 
+export type CustomShopVillage = {
+  id: string;
+  cellId: string;
+  name: string;
+};
+
 type RuntimeDb = {
   shops: Shop[];
   products: Product[];
@@ -144,6 +159,7 @@ type RuntimeDb = {
   shopOverrides: Record<string, ShopRuntimeOverride>;
   paymentOverrides: Record<string, PaymentRuntimeOverride>;
   paymentPlans: PaymentPlanConfig[];
+  customShopVillages: CustomShopVillage[];
 };
 
 const globalForDb = globalThis as typeof globalThis & { __nozaRuntimeDb?: RuntimeDb };
@@ -163,11 +179,13 @@ export const db: RuntimeDb =
     shopOverrides: {},
     paymentOverrides: {},
     paymentPlans: [],
+    customShopVillages: [],
   });
 
 if (!db.shopOverrides) db.shopOverrides = {};
 if (!db.paymentOverrides) db.paymentOverrides = {};
 if (!db.paymentPlans) db.paymentPlans = [];
+if (!db.customShopVillages) db.customShopVillages = [];
 
 
 export function getShopByPhone(phone: string) {

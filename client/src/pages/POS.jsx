@@ -43,6 +43,8 @@ export default function POS() {
   const [productSearch, setProductSearch] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [soldBy, setSoldBy] = useState('owner');
+  const [teamWorkers, setTeamWorkers] = useState([]);
+  const [workersLoadFailed, setWorkersLoadFailed] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [mobileMoneyPhone, setMobileMoneyPhone] = useState('');
   const [mobileProvider, setMobileProvider] = useState('MTN_MOMO_RWA');
@@ -99,6 +101,24 @@ export default function POS() {
     });
     return () => window.cancelAnimationFrame(frameId);
   }, [location.hash]);
+
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    let active = true;
+    fetch(apiUrl('/api/team'), { credentials: 'include', cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.message || 'Could not load workers.');
+        if (active) setTeamWorkers(data.workers ?? []);
+      })
+      .catch((error) => {
+        console.error('POS worker list could not be loaded', error);
+        if (active) setWorkersLoadFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOwner]);
 
   // Auto-scroll chat log
   useEffect(() => {
@@ -180,12 +200,21 @@ export default function POS() {
       );
       return;
     }
+    if (isOwner && soldBy !== 'owner' && !teamWorkers.some((worker) => String(worker.id) === soldBy)) {
+      setCheckoutError(t.pos.selectWorker);
+      return;
+    }
 
     setCheckoutError('');
     setSubmittingSale(true);
     try {
       if (paymentMethod === 'cash') {
-        const recorded = await recordSale(product.id, saleQuantity, isOwner ? soldBy : 'worker');
+        const recorded = await recordSale(
+          product.id,
+          saleQuantity,
+          isOwner ? (soldBy === 'owner' ? 'owner' : 'worker') : 'worker',
+          isOwner && soldBy !== 'owner' ? soldBy : undefined,
+        );
         if (recorded) {
           setSuccessMsg(
             t.pos.saleSuccess(
@@ -210,6 +239,8 @@ export default function POS() {
             quantity: saleQuantity,
             phone: mobileMoneyPhone,
             provider: mobileProvider,
+            sold_by: isOwner ? (soldBy === 'owner' ? 'owner' : 'worker') : 'worker',
+            sold_by_user_id: isOwner && soldBy !== 'owner' ? soldBy : undefined,
           }),
         });
         const data = await response.json();
@@ -296,14 +327,24 @@ export default function POS() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
-                body: JSON.stringify({ command, text: corrected_text }),
+                body: JSON.stringify({
+                  command,
+                  text: corrected_text,
+                  sold_by: isOwner ? (soldBy === 'owner' ? 'owner' : 'worker') : 'worker',
+                  sold_by_user_id: isOwner && soldBy !== 'owner' ? soldBy : undefined,
+                }),
               });
               const data = await res.json();
               if (res.ok && data.ok) {
                 setWhatsappLog((prev) => [...prev, { sender: 'shop', text: data.response }]);
                 showToast(data.response, 'success');
               } else {
-                const ok = await recordSale(matchedProduct.id, qtyToSell, isOwner ? soldBy : 'worker');
+                const ok = await recordSale(
+                  matchedProduct.id,
+                  qtyToSell,
+                  isOwner ? (soldBy === 'owner' ? 'owner' : 'worker') : 'worker',
+                  isOwner && soldBy !== 'owner' ? soldBy : undefined,
+                );
                 if (ok) {
                   showToast(lang === 'rw' ? 'Byagurishijwe neza!' : 'Sale recorded successfully!', 'success');
                   setWhatsappLog((prev) => [
@@ -765,8 +806,13 @@ export default function POS() {
                   }`}
                 >
                   <option value="owner">{t.common.owner}</option>
-                  <option value="worker">{t.common.worker}</option>
+                  {teamWorkers.map((worker) => (
+                    <option key={worker.id} value={worker.id}>{worker.name}</option>
+                  ))}
                 </select>
+                {workersLoadFailed && (
+                  <p role="alert" className="mt-1.5 text-xs text-rose-500">{t.team.loadWorkersFailed}</p>
+                )}
               </div>}
 
               <fieldset className="space-y-2">

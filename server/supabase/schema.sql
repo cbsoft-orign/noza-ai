@@ -6,6 +6,15 @@ create table if not exists shops (
   phone text unique not null,
   name text,
   village text,
+  province_id text,
+  district_id text,
+  sector_id text,
+  cell_id text,
+  village_id text,
+  province text,
+  district text,
+  sector text,
+  cell text,
   created_at timestamptz default now(),
   plan text check (plan in ('free', 'daily', 'monthly')) default 'free',
   credits integer default 20,
@@ -13,6 +22,16 @@ create table if not exists shops (
   plan_expires_at timestamptz,
   suspended_reason text
 );
+
+create table if not exists shop_custom_villages (
+  id uuid primary key default gen_random_uuid(),
+  cell_id text not null,
+  name text not null check (length(btrim(name)) between 2 and 80),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists shop_custom_villages_cell_name_unique
+  on shop_custom_villages (cell_id, lower(name));
 
 create table if not exists products (
   id uuid primary key default gen_random_uuid(),
@@ -39,7 +58,9 @@ create table if not exists sales (
   buying_price_at_time numeric(12,2),
   profit numeric(12,2),
   created_at timestamptz default now(),
-  sold_by text check (sold_by in ('owner', 'worker')) default 'owner'
+  sold_by text check (sold_by in ('owner', 'worker')) default 'owner',
+  sold_by_user_id uuid,
+  sold_by_name text
 );
 
 create table if not exists users (
@@ -236,11 +257,13 @@ alter table public.customer_orders enable row level security;
 revoke all on table public.customer_orders from anon, authenticated;
 grant all on table public.customer_orders to service_role;
 
+drop function if exists public.confirm_customer_order(uuid, uuid, text, text);
 create or replace function public.confirm_customer_order(
   p_order_id uuid,
   p_shop_id uuid,
   p_reviewed_by text,
-  p_sold_by text
+  p_sold_by text,
+  p_sold_by_user_id uuid
 )
 returns text
 language plpgsql
@@ -252,6 +275,8 @@ declare
   line jsonb;
   product_row public.products%rowtype;
   order_quantity numeric(12,2);
+  seller_user_id uuid;
+  seller_name text;
 begin
   select *
     into order_row
@@ -268,6 +293,13 @@ begin
   end if;
   if p_sold_by not in ('owner', 'worker') then
     raise exception 'Invalid staff role';
+  end if;
+  if p_sold_by = 'worker' then
+    select id, nullif(btrim(name), '')
+      into seller_user_id, seller_name
+      from public.users
+     where id = p_sold_by_user_id and shop_id = p_shop_id and role = 'worker';
+    if not found or seller_name is null then return 'INVALID_WORKER'; end if;
   end if;
 
   for line in
@@ -312,7 +344,9 @@ begin
       selling_price_at_time,
       buying_price_at_time,
       profit,
-      sold_by
+      sold_by,
+      sold_by_user_id,
+      sold_by_name
     ) values (
       p_shop_id,
       product_row.id,
@@ -320,7 +354,9 @@ begin
       (line->>'unit_price')::numeric,
       product_row.buying_price,
       order_quantity * ((line->>'unit_price')::numeric - product_row.buying_price),
-      p_sold_by
+      p_sold_by,
+      seller_user_id,
+      seller_name
     );
   end loop;
 
@@ -333,9 +369,9 @@ begin
 end;
 $$;
 
-revoke all on function public.confirm_customer_order(uuid, uuid, text, text)
+revoke all on function public.confirm_customer_order(uuid, uuid, text, text, uuid)
   from public, anon, authenticated;
-grant execute on function public.confirm_customer_order(uuid, uuid, text, text)
+grant execute on function public.confirm_customer_order(uuid, uuid, text, text, uuid)
   to service_role;
 
 -- Shop mobile-money collections, payouts, and payment-aware sales.
@@ -386,6 +422,8 @@ create table if not exists public.shop_mobile_transactions (
   product_id uuid not null references public.products(id),
   quantity numeric(12,2) not null check (quantity > 0),
   sold_by text not null check (sold_by in ('owner', 'worker')),
+  sold_by_user_id uuid,
+  sold_by_name text,
   amount numeric(12,2) not null check (amount > 0),
   currency text not null default 'RWF',
   payer_phone text not null,
@@ -400,15 +438,20 @@ create table if not exists public.shop_mobile_transactions (
 create index if not exists shop_mobile_transactions_pending_idx
   on public.shop_mobile_transactions(shop_id, product_id)
   where status = 'pending';
+create index if not exists sales_sold_by_user_id_idx
+  on public.sales(shop_id, sold_by_user_id)
+  where sold_by_user_id is not null;
 alter table public.shop_mobile_transactions enable row level security;
 revoke all on table public.shop_mobile_transactions from anon, authenticated;
 grant all on table public.shop_mobile_transactions to service_role;
 
+drop function if exists public.record_shop_cash_sale(uuid, uuid, numeric, text);
 create or replace function public.record_shop_cash_sale(
   p_shop_id uuid,
   p_product_id uuid,
   p_quantity numeric,
-  p_sold_by text
+  p_sold_by text,
+  p_sold_by_user_id uuid
 )
 returns uuid
 language plpgsql
@@ -419,8 +462,17 @@ declare
   product_row public.products%rowtype;
   reserved_quantity numeric(12,2);
   sale_id uuid;
+  seller_user_id uuid;
+  seller_name text;
 begin
   if p_quantity <= 0 or p_sold_by not in ('owner', 'worker') then return null; end if;
+  if p_sold_by = 'worker' then
+    select id, nullif(btrim(name), '')
+      into seller_user_id, seller_name
+      from public.users
+     where id = p_sold_by_user_id and shop_id = p_shop_id and role = 'worker';
+    if not found or seller_name is null then return null; end if;
+  end if;
   select * into product_row from public.products
    where id = p_product_id and shop_id = p_shop_id for update;
   if not found then return null; end if;
@@ -442,15 +494,17 @@ begin
   update public.products set quantity = quantity - p_quantity where id = p_product_id;
   insert into public.sales (
     shop_id, product_id, quantity_sold, selling_price_at_time, buying_price_at_time,
-    profit, sold_by, payment_method
+    profit, sold_by, sold_by_user_id, sold_by_name, payment_method
   ) values (
     p_shop_id, p_product_id, p_quantity, product_row.selling_price, product_row.buying_price,
-    p_quantity * (product_row.selling_price - product_row.buying_price), p_sold_by, 'cash'
+    p_quantity * (product_row.selling_price - product_row.buying_price), p_sold_by,
+    seller_user_id, seller_name, 'cash'
   ) returning id into sale_id;
   return sale_id;
 end;
 $$;
 
+drop function if exists public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid);
 create or replace function public.start_shop_mobile_sale(
   p_shop_id uuid,
   p_product_id uuid,
@@ -458,7 +512,8 @@ create or replace function public.start_shop_mobile_sale(
   p_sold_by text,
   p_phone text,
   p_correspondent text,
-  p_deposit_id uuid
+  p_deposit_id uuid,
+  p_sold_by_user_id uuid
 )
 returns text
 language plpgsql
@@ -469,9 +524,18 @@ declare
   product_row public.products%rowtype;
   reserved_quantity numeric(12,2);
   total_amount numeric(12,2);
+  seller_user_id uuid;
+  seller_name text;
 begin
   if p_quantity <= 0 or p_sold_by not in ('owner', 'worker')
      or p_correspondent not in ('MTN_MOMO_RWA', 'AIRTEL_RWA') then return 'INVALID_REQUEST'; end if;
+  if p_sold_by = 'worker' then
+    select id, nullif(btrim(name), '')
+      into seller_user_id, seller_name
+      from public.users
+     where id = p_sold_by_user_id and shop_id = p_shop_id and role = 'worker';
+    if not found or seller_name is null then return 'INVALID_WORKER'; end if;
+  end if;
   select * into product_row from public.products
    where id = p_product_id and shop_id = p_shop_id for update;
   if not found then return 'PRODUCT_NOT_FOUND'; end if;
@@ -493,9 +557,11 @@ begin
   total_amount := round(product_row.selling_price * p_quantity, 2);
   if total_amount <= 0 then return 'INVALID_AMOUNT'; end if;
   insert into public.shop_mobile_transactions(
-    shop_id, product_id, quantity, sold_by, amount, payer_phone, correspondent, deposit_id, provider_status
+    shop_id, product_id, quantity, sold_by, sold_by_user_id, sold_by_name,
+    amount, payer_phone, correspondent, deposit_id, provider_status
   ) values (
-    p_shop_id, p_product_id, p_quantity, p_sold_by, total_amount, p_phone, p_correspondent, p_deposit_id, 'INITIATING'
+    p_shop_id, p_product_id, p_quantity, p_sold_by, seller_user_id, seller_name,
+    total_amount, p_phone, p_correspondent, p_deposit_id, 'INITIATING'
   );
   return 'CREATED';
 end;
@@ -556,11 +622,11 @@ begin
   update public.products set quantity = quantity - transaction_row.quantity where id = product_row.id;
   insert into public.sales (
     shop_id, product_id, quantity_sold, selling_price_at_time, buying_price_at_time,
-    profit, sold_by, payment_method, mobile_provider
+    profit, sold_by, sold_by_user_id, sold_by_name, payment_method, mobile_provider
   ) values (
     transaction_row.shop_id, product_row.id, transaction_row.quantity, product_row.selling_price,
     product_row.buying_price, transaction_row.quantity * (product_row.selling_price - product_row.buying_price),
-    transaction_row.sold_by,
+    transaction_row.sold_by, transaction_row.sold_by_user_id, transaction_row.sold_by_name,
     case when transaction_row.correspondent = 'MTN_MOMO_RWA' then 'mtn_momo' else 'airtel_money' end,
     transaction_row.correspondent
   );
@@ -665,6 +731,8 @@ declare
   product_row public.products%rowtype;
   order_quantity numeric(12,2);
   reserved_quantity numeric(12,2);
+  seller_user_id uuid;
+  seller_name text;
 begin
   select * into order_row
     from public.customer_orders
@@ -713,7 +781,8 @@ create or replace function public.confirm_customer_order(
   p_order_id uuid,
   p_shop_id uuid,
   p_reviewed_by text,
-  p_sold_by text
+  p_sold_by text,
+  p_sold_by_user_id uuid
 )
 returns text
 language plpgsql
@@ -726,6 +795,8 @@ declare
   product_row public.products%rowtype;
   order_quantity numeric(12,2);
   reserved_quantity numeric(12,2);
+  seller_user_id uuid;
+  seller_name text;
 begin
   select * into order_row
     from public.customer_orders
@@ -733,6 +804,13 @@ begin
    for update;
   if not found then return 'NOT_FOUND'; end if;
   if p_sold_by not in ('owner', 'worker') then raise exception 'Invalid staff role'; end if;
+  if p_sold_by = 'worker' then
+    select id, nullif(btrim(name), '')
+      into seller_user_id, seller_name
+      from public.users
+     where id = p_sold_by_user_id and shop_id = p_shop_id and role = 'worker';
+    if not found or seller_name is null then return 'INVALID_WORKER'; end if;
+  end if;
 
   if order_row.payment_method = 'cash' then
     if order_row.status <> 'pending' then return 'NOT_PENDING'; end if;
@@ -774,12 +852,12 @@ begin
      where id = (line->>'product_id')::uuid and shop_id = p_shop_id;
     update public.products set quantity = quantity - order_quantity where id = product_row.id;
     insert into public.sales (
-      shop_id, product_id, quantity_sold, selling_price_at_time, buying_price_at_time, profit, sold_by,
-      payment_method, mobile_provider
+      shop_id, product_id, quantity_sold, selling_price_at_time, buying_price_at_time, profit,
+      sold_by, sold_by_user_id, sold_by_name, payment_method, mobile_provider
     ) values (
       p_shop_id, product_row.id, order_quantity, (line->>'unit_price')::numeric, product_row.buying_price,
-      order_quantity * ((line->>'unit_price')::numeric - product_row.buying_price), p_sold_by,
-      order_row.payment_method, order_row.mobile_provider
+      order_quantity * ((line->>'unit_price')::numeric - product_row.buying_price),
+      p_sold_by, seller_user_id, seller_name, order_row.payment_method, order_row.mobile_provider
     );
   end loop;
 
@@ -858,16 +936,16 @@ revoke all on function public.approve_customer_order(uuid, uuid, text) from publ
 grant execute on function public.approve_customer_order(uuid, uuid, text) to service_role;
 revoke all on function public.complete_customer_order_payment(uuid, text, numeric, text, text) from public, anon, authenticated;
 grant execute on function public.complete_customer_order_payment(uuid, text, numeric, text, text) to service_role;
-revoke all on function public.record_shop_cash_sale(uuid, uuid, numeric, text) from public, anon, authenticated;
-grant execute on function public.record_shop_cash_sale(uuid, uuid, numeric, text) to service_role;
-revoke all on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid) from public, anon, authenticated;
-grant execute on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid) to service_role;
+revoke all on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid) from public, anon, authenticated;
+grant execute on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid) to service_role;
+revoke all on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid, uuid) to service_role;
 revoke all on function public.complete_shop_mobile_sale(uuid, numeric, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.complete_shop_mobile_sale(uuid, numeric, text, text, text, text) to service_role;
 revoke all on function public.reject_shop_mobile_sale(uuid, text) from public, anon, authenticated;
 grant execute on function public.reject_shop_mobile_sale(uuid, text) to service_role;
-revoke all on function public.confirm_customer_order(uuid, uuid, text, text) from public, anon, authenticated;
-grant execute on function public.confirm_customer_order(uuid, uuid, text, text) to service_role;
+revoke all on function public.confirm_customer_order(uuid, uuid, text, text, uuid) from public, anon, authenticated;
+grant execute on function public.confirm_customer_order(uuid, uuid, text, text, uuid) to service_role;
 revoke all on function public.create_shop_payout(uuid, numeric, text, text, uuid) from public, anon, authenticated;
 grant execute on function public.create_shop_payout(uuid, numeric, text, text, uuid) to service_role;
 revoke all on function public.complete_shop_payout(uuid, text, text, text, text) from public, anon, authenticated;
