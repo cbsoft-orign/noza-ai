@@ -26,6 +26,12 @@ export default function Products() {
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const isOwner = user.role === 'owner';
+  const effectiveProductLimit =
+    shop?.planCapabilities?.productLimit !== undefined
+      ? shop.planCapabilities.productLimit
+      : shop?.plan === 'free'
+        ? 10
+        : null;
 
   const [searchParams] = useSearchParams();
   const searchFromUrl = searchParams.get('search') || '';
@@ -175,8 +181,8 @@ export default function Products() {
         </div>}
       </div>
 
-      {/* Free Plan Meter */}
-      {isOwner && shop.plan === 'free' && <div
+      {/* Plan Product Limit Meter */}
+      {isOwner && effectiveProductLimit !== null && <div
         className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
@@ -187,7 +193,9 @@ export default function Products() {
           </div>
           <div>
             <p className={`text-xs sm:text-sm font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
-              {t.products.freePlanUsage(products.length)}
+              {shop.plan === 'free' && effectiveProductLimit === 10
+                ? t.products.freePlanUsage(products.length)
+                : `${shop?.planCapabilities?.name || shop.plan}: ${products.length}/${effectiveProductLimit}`}
             </p>
             <p className={`text-[11px] sm:text-xs ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
               {t.products.freePlanUpgradeHint}
@@ -202,10 +210,12 @@ export default function Products() {
           >
             <div
               className="bg-[#08D9C0] h-full rounded-full transition-all duration-300"
-              style={{ width: `${Math.min(100, (products.length / 10) * 100)}%` }}
+              style={{ width: `${Math.min(100, (products.length / effectiveProductLimit) * 100)}%` }}
             />
           </div>
-          <span className={`text-xs font-bold shrink-0 ${dark ? 'text-white' : 'text-slate-900'}`}>{products.length}/10</span>
+          <span className={`text-xs font-bold shrink-0 ${dark ? 'text-white' : 'text-slate-900'}`}>
+            {products.length}/{effectiveProductLimit}
+          </span>
         </div>
       </div>}
 

@@ -246,7 +246,7 @@ export default function AdminOverview() {
                       </span>
                     </td>
                     <td className={`py-3 px-4 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-                      {item.type === '5000_monthly' ? 'Monthly' : 'Daily'}
+                      {item.plan_name || (item.type === '5000_monthly' ? 'Monthly' : item.type === '200_daily' ? 'Daily' : item.type)}
                     </td>
                     <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
                       {Number(item.amount).toLocaleString()} RWF

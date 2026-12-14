@@ -1,5 +1,12 @@
 import { env } from '@/lib/env';
-import { getPaymentPlans, getPlanByPaymentType, getPlanByTier } from '@/lib/plans';
+import {
+  findPlanByIdentifier,
+  getPaymentPlans,
+  getPlanByPaymentType,
+  getPlanByTier,
+  getPlanPaymentType,
+  resolvePlanTierFromPaymentType,
+} from '@/lib/plans';
 import {
   db,
   normalizePhone,
@@ -22,6 +29,7 @@ type EnrichedPayment = Payment & {
   shop_phone: string;
   shop_village: string;
   shop_plan: Plan;
+  plan_name: string | null;
 };
 
 type EnrichedShop = Shop & {
@@ -52,8 +60,8 @@ function normalizeShop(raw: Record<string, unknown>): Shop {
   const override = db.shopOverrides?.[id];
   const rawStatus = raw.status ?? override?.status;
   const statusVal: ShopStatus = rawStatus === 'suspended' ? 'suspended' : 'active';
-  const planVal: Plan =
-    raw.plan === 'monthly' ? 'monthly' : raw.plan === 'daily' ? 'daily' : 'free';
+  const rawPlan = typeof raw.plan === 'string' ? raw.plan.trim() : '';
+  const planVal: Plan = rawPlan || 'free';
   return {
     id,
     phone: String(raw.phone ?? ''),
@@ -87,11 +95,12 @@ function normalizePayment(raw: Record<string, unknown>): Payment {
   const rawStatus = override?.status ?? raw.status;
   const statusVal: Payment['status'] =
     rawStatus === 'paid' ? 'paid' : rawStatus === 'rejected' ? 'rejected' : 'pending';
-  const typeVal: Payment['type'] = raw.type === '5000_monthly' ? '5000_monthly' : '200_daily';
+  const rawType = typeof raw.type === 'string' ? raw.type.trim() : '';
+  const typeVal: Payment['type'] = rawType || '200_daily';
   return {
     id,
     shop_id: String(raw.shop_id ?? ''),
-    amount: Number(raw.amount ?? (typeVal === '5000_monthly' ? 5000 : 200)),
+    amount: Number(raw.amount ?? (typeVal === '5000_monthly' ? 5000 : typeVal === '200_daily' ? 200 : 0)),
     type: typeVal,
     status: statusVal,
     momo_ref: String(raw.momo_ref ?? ''),
@@ -231,7 +240,6 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
     fetchUsageEventsDataset(),
     getPaymentPlans(),
   ]);
-  const freePlanCfg = configuredPlans.find((p) => p.id === 'free');
   const dailyPlanCfg = configuredPlans.find((p) => p.id === 'daily');
   const monthlyPlanCfg = configuredPlans.find((p) => p.id === 'monthly');
 
@@ -249,7 +257,7 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
   const freeShops = shops.filter((s) => s.plan === 'free');
   const dailyShops = shops.filter((s) => s.plan === 'daily');
   const monthlyShops = shops.filter((s) => s.plan === 'monthly');
-  const paidShops = dailyShops.length + monthlyShops.length;
+  const paidShops = shops.filter((s) => s.plan !== 'free').length;
 
   const pendingPayments = payments.filter((p) => p.status === 'pending');
   const paidPaymentsInRange = paymentsInRange.filter((p) => p.status === 'paid');
@@ -257,9 +265,17 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
 
   const subscriptionRevenueRwf = paidPaymentsInRange.reduce((sum, p) => sum + p.amount, 0);
   const totalPaidRevenueAllTimeRwf = paidPaymentsAll.reduce((sum, p) => sum + p.amount, 0);
-  const estimatedMrrRwf =
-    monthlyShops.length * (monthlyPlanCfg?.priceRwf ?? 5000) +
-    dailyShops.length * (dailyPlanCfg?.priceRwf ?? 200) * 30;
+  const planById = new Map(configuredPlans.map((plan) => [plan.id, plan]));
+  const estimatedMrrRwf = shops.reduce((sum, shop) => {
+    if (shop.plan === 'free') return sum;
+    const planCfg = planById.get(shop.plan);
+    if (planCfg) {
+      return sum + Math.round((planCfg.priceRwf / Math.max(1, planCfg.durationDays)) * 30);
+    }
+    if (shop.plan === 'monthly') return sum + (monthlyPlanCfg?.priceRwf ?? 5000);
+    if (shop.plan === 'daily') return sum + (dailyPlanCfg?.priceRwf ?? 200) * 30;
+    return sum;
+  }, 0);
 
   const totalGmvRwf = salesInRange.reduce((sum, s) => sum + s.quantity_sold * s.selling_price_at_time, 0);
   const totalProfitRwf = salesInRange.reduce((sum, s) => sum + s.profit, 0);
@@ -381,30 +397,17 @@ export async function getAdminAnalytics(range: AnalyticsRange = '30d') {
 
   topShops.sort((a, b) => b.gmv_rwf - a.gmv_rwf || b.sales_count - a.sales_count);
 
-  const planDistribution = [
-    {
-      tier: 'free',
-      label: freePlanCfg?.name ?? 'Free Tier',
-      count: freeShops.length,
-      revenueRwf: 0,
-    },
-    {
-      tier: 'daily',
-      label: `${dailyPlanCfg?.name ?? 'Daily'} (${(dailyPlanCfg?.priceRwf ?? 200).toLocaleString()} RWF)`,
-      count: dailyShops.length,
-      revenueRwf: paidPaymentsAll
-        .filter((p) => p.type === '200_daily')
-        .reduce((s, p) => s + p.amount, 0),
-    },
-    {
-      tier: 'monthly',
-      label: `${monthlyPlanCfg?.name ?? 'Monthly'} (${(monthlyPlanCfg?.priceRwf ?? 5000).toLocaleString()} RWF)`,
-      count: monthlyShops.length,
-      revenueRwf: paidPaymentsAll
-        .filter((p) => p.type === '5000_monthly')
-        .reduce((s, p) => s + p.amount, 0),
-    },
-  ];
+  const planDistribution = configuredPlans.map((plan) => ({
+    tier: plan.id,
+    label:
+      plan.id === 'free'
+        ? plan.name
+        : `${plan.name} (${plan.priceRwf.toLocaleString()} RWF)`,
+    count: shops.filter((s) => s.plan === plan.id).length,
+    revenueRwf: paidPaymentsAll
+      .filter((p) => resolvePlanTierFromPaymentType(p.type, configuredPlans) === plan.id)
+      .reduce((s, p) => s + p.amount, 0),
+  }));
 
   const conversionFunnel = [
     { stage: 'Registered Shops', count: shops.length },
@@ -450,17 +453,22 @@ export async function listAdminPayments(filters: {
   status?: 'all' | 'pending' | 'paid' | 'rejected';
   query?: string;
 }) {
-  const { dataSource, shops, payments } = await fetchCoreDatasets();
+  const [{ dataSource, shops, payments }, configuredPlans] = await Promise.all([
+    fetchCoreDatasets(),
+    getPaymentPlans(),
+  ]);
   const shopMap = new Map(shops.map((s) => [s.id, s]));
 
   const enriched: EnrichedPayment[] = payments.map((payment) => {
     const shop = shopMap.get(payment.shop_id);
+    const matchedPlan = findPlanByIdentifier(configuredPlans, payment.type);
     return {
       ...payment,
       shop_name: shop?.name ?? 'Unknown Shop',
       shop_phone: shop?.phone ?? '',
       shop_village: shop?.village ?? 'Kigali',
       shop_plan: shop?.plan ?? 'free',
+      plan_name: matchedPlan?.name ?? null,
     };
   });
 
@@ -526,10 +534,11 @@ export async function reviewAdminPayment(input: {
 
     const shop = db.shops.find((s) => s.id === payment.shop_id);
     if (input.action === 'approve' && shop) {
-      const targetPlan: Plan = payment.type === '5000_monthly' ? 'monthly' : 'daily';
+      const configuredPlans = await getPaymentPlans();
       const planConfig = await getPlanByPaymentType(payment.type);
-      const bonusCredits = planConfig.credits;
-      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
+      const targetPlan: Plan = resolvePlanTierFromPaymentType(payment.type, configuredPlans);
+      const bonusCredits = planConfig?.credits ?? 0;
+      const durationDays = Math.max(1, planConfig?.durationDays || (targetPlan === 'monthly' ? 30 : 1));
       const expiry = new Date();
       expiry.setDate(expiry.getDate() + durationDays);
       shop.plan = targetPlan;
@@ -625,10 +634,11 @@ export async function reviewAdminPayment(input: {
       .maybeSingle();
     if (rawShop) {
       const shop = normalizeShop(rawShop as Record<string, unknown>);
-      const targetPlan: Plan = payment.type === '5000_monthly' ? 'monthly' : 'daily';
+      const configuredPlans = await getPaymentPlans();
       const planConfig = await getPlanByPaymentType(payment.type);
-      const bonusCredits = planConfig.credits;
-      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
+      const targetPlan: Plan = resolvePlanTierFromPaymentType(payment.type, configuredPlans);
+      const bonusCredits = planConfig?.credits ?? 0;
+      const durationDays = Math.max(1, planConfig?.durationDays || (targetPlan === 'monthly' ? 30 : 1));
       const baseTime =
         shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
           ? new Date(shop.plan_expires_at)
@@ -700,7 +710,15 @@ export async function createAdminPayment(input: {
   note?: string;
   adminEmail: string;
 }): Promise<{ ok: boolean; statusCode: number; message?: string; payment?: Payment }> {
-  const planConfig = await getPlanByPaymentType(input.type);
+  const configuredPlans = await getPaymentPlans();
+  const planConfig =
+    findPlanByIdentifier(configuredPlans, input.type) ?? (await getPlanByPaymentType(input.type));
+  if (!planConfig) {
+    return { ok: false, statusCode: 400, message: 'Selected payment plan was not found.' };
+  }
+  const paymentType = getPlanPaymentType(planConfig) ?? planConfig.id;
+  const targetPlan: Plan = planConfig.id;
+  const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
   const amount =
     typeof input.amount === 'number' && Number.isFinite(input.amount) && input.amount >= 0
       ? Math.round(input.amount)
@@ -717,19 +735,19 @@ export async function createAdminPayment(input: {
       id: `payment-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       shop_id: shop.id,
       amount,
-      type: input.type,
+      type: paymentType,
       status: input.status,
       momo_ref: momoRef,
       created_at: nowIso,
       reviewed_at: input.status === 'paid' ? nowIso : null,
       reviewed_by: input.status === 'paid' ? input.adminEmail : null,
       review_note: cleanNote,
+      credits_granted: planConfig.credits,
+      duration_days: durationDays,
     };
     db.payments.unshift(payment);
 
     if (input.status === 'paid') {
-      const targetPlan: Plan = input.type === '5000_monthly' ? 'monthly' : 'daily';
-      const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
       const baseTime =
         shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
           ? new Date(shop.plan_expires_at)
@@ -762,9 +780,11 @@ export async function createAdminPayment(input: {
   const fullRow: Record<string, unknown> = {
     shop_id: input.shopId,
     amount,
-    type: input.type,
+    type: paymentType,
     status: input.status,
     momo_ref: momoRef,
+    credits_granted: planConfig.credits,
+    duration_days: durationDays,
   };
   if (input.status === 'paid') {
     fullRow.reviewed_at = nowIso;
@@ -785,7 +805,7 @@ export async function createAdminPayment(input: {
       .insert({
         shop_id: input.shopId,
         amount,
-        type: input.type,
+        type: paymentType,
         status: input.status,
         momo_ref: momoRef,
       })
@@ -811,8 +831,6 @@ export async function createAdminPayment(input: {
 
   if (input.status === 'paid') {
     const shop = normalizeShop(rawShop as Record<string, unknown>);
-    const targetPlan: Plan = input.type === '5000_monthly' ? 'monthly' : 'daily';
-    const durationDays = Math.max(1, planConfig.durationDays || (targetPlan === 'monthly' ? 30 : 1));
     const baseTime =
       shop.plan_expires_at && Date.parse(shop.plan_expires_at) > Date.now()
         ? new Date(shop.plan_expires_at)
@@ -1024,6 +1042,10 @@ export async function createAdminShop(input: {
   const name = input.name.trim();
   const { provinceId, districtId, sectorId, cellId, villageId, province, district, sector, cell, village } = input;
   const plan: Plan = input.plan ?? 'free';
+  const configuredPlans = await getPaymentPlans();
+  if (input.plan && !configuredPlans.some((item) => item.id === input.plan)) {
+    return { ok: false, statusCode: 400, message: 'Selected payment plan was not found.' };
+  }
   const planConfig = await getPlanByTier(plan);
   const credits =
     typeof input.credits === 'number' && Number.isFinite(input.credits) && input.credits >= 0
@@ -1183,6 +1205,12 @@ export async function updateAdminShop(input: {
   const normalizedPhone = input.phone !== undefined ? normalizePhone(input.phone) : undefined;
   if (input.phone !== undefined && (!normalizedPhone || normalizedPhone.length < 9)) {
     return { ok: false, statusCode: 400, message: 'A valid shop phone number is required.' };
+  }
+  if (input.plan) {
+    const configuredPlans = await getPaymentPlans();
+    if (!configuredPlans.some((item) => item.id === input.plan)) {
+      return { ok: false, statusCode: 400, message: 'Selected payment plan was not found.' };
+    }
   }
 
   if (!supabase) {

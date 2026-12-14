@@ -135,11 +135,12 @@ export default function AdminPayments() {
 
   const openRecordModal = () => {
     setFeedback(null);
-    const dailyCfg = plans.find((p) => p.id === 'daily');
+    const purchasablePlans = plans.filter((p) => p.id !== 'free' && Number(p.priceRwf) > 0);
+    const defaultPlan = purchasablePlans.find((p) => p.id === 'daily') ?? purchasablePlans[0] ?? plans.find((p) => p.id !== 'free');
     setRecordForm({
       shopId: shopsList[0]?.id || '',
-      type: '200_daily',
-      amount: dailyCfg?.priceRwf ?? 200,
+      type: defaultPlan ? (defaultPlan.paymentType || defaultPlan.id) : '200_daily',
+      amount: defaultPlan?.priceRwf ?? 200,
       momoRef: `MOMO-${Math.floor(100000 + Math.random() * 900000)}`,
       status: 'paid',
       note: '',
@@ -592,7 +593,9 @@ export default function AdminPayments() {
                           {item.momo_ref}
                         </td>
                         <td className={`py-3 px-4 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-                          {item.type === '5000_monthly' ? 'Monthly' : 'Daily'}
+                          {item.plan_name ||
+                            plans.find((p) => p.id === item.type || p.paymentType === item.type)?.name ||
+                            (item.type === '5000_monthly' ? 'Monthly' : item.type === '200_daily' ? 'Daily' : item.type)}
                         </td>
                         <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
                           {Number(item.amount).toLocaleString()} RWF
@@ -982,7 +985,9 @@ export default function AdminPayments() {
                     value={recordForm.type}
                     onChange={(e) => {
                       const nextType = e.target.value;
-                      const matchPlan = plans.find((p) => p.paymentType === nextType);
+                      const matchPlan = plans.find(
+                        (p) => (p.paymentType || p.id) === nextType || p.id === nextType
+                      );
                       setRecordForm((f) => ({
                         ...f,
                         type: nextType,
@@ -993,8 +998,21 @@ export default function AdminPayments() {
                       dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                     }`}
                   >
-                    <option value="200_daily">Daily Plan</option>
-                    <option value="5000_monthly">Monthly Plan</option>
+                    {(plans.filter((p) => p.id !== 'free').length > 0
+                      ? plans.filter((p) => p.id !== 'free')
+                      : [
+                          { id: 'daily', paymentType: '200_daily', name: 'Daily Plan', priceRwf: 200 },
+                          { id: 'monthly', paymentType: '5000_monthly', name: 'Monthly Plan', priceRwf: 5000 },
+                        ]
+                    ).map((plan) => {
+                      const optionValue = plan.paymentType || plan.id;
+                      return (
+                        <option key={plan.id} value={optionValue}>
+                          {plan.name} ({Number(plan.priceRwf).toLocaleString()} RWF)
+                          {plan.active === false ? ' [Disabled]' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

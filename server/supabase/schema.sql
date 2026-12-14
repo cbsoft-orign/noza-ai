@@ -16,7 +16,7 @@ create table if not exists shops (
   sector text,
   cell text,
   created_at timestamptz default now(),
-  plan text check (plan in ('free', 'daily', 'monthly')) default 'free',
+  plan text check (plan is null or length(btrim(plan)) > 0) default 'free',
   credits integer default 20,
   status text check (status in ('active', 'suspended')) default 'active',
   plan_expires_at timestamptz,
@@ -91,7 +91,7 @@ create table if not exists payments (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid references shops(id) on delete cascade,
   amount numeric(12,2),
-  type text check (type in ('200_daily', '5000_monthly')),
+  type text check (type is not null and length(btrim(type)) > 0),
   status text check (status in ('pending', 'paid', 'rejected')) default 'pending',
   momo_ref text,
   created_at timestamptz default now(),
@@ -176,7 +176,8 @@ begin
   update public.shops
      set plan = case
            when payment_row.type = '5000_monthly' then 'monthly'
-           else 'daily'
+           when payment_row.type = '200_daily' then 'daily'
+           else payment_row.type
          end,
          credits = coalesce(credits, 0) + payment_row.credits_granted,
          plan_expires_at = greatest(coalesce(plan_expires_at, now()), now())

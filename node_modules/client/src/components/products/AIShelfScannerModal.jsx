@@ -695,8 +695,14 @@ export default function AIShelfScannerModal({
     }
 
     const newCreateRows = selectedRows.filter((row) => row.mode === 'create' || !row.matchedProduct);
-    if (shop?.plan === 'free') {
-      const remainingSlots = Math.max(0, 10 - products.length);
+    const effectiveProductLimit =
+      shop?.planCapabilities?.productLimit !== undefined
+        ? shop.planCapabilities.productLimit
+        : shop?.plan === 'free'
+          ? 10
+          : null;
+    if (effectiveProductLimit !== null) {
+      const remainingSlots = Math.max(0, effectiveProductLimit - products.length);
       if (newCreateRows.length > remainingSlots) {
         setImportError(t.products.freeLimitExceededSelection(remainingSlots));
         return;

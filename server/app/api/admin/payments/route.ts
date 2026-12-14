@@ -5,7 +5,7 @@ import { createAdminPayment, listAdminPayments } from '@/lib/admin-repository';
 
 const CreatePaymentSchema = z.object({
   shopId: z.string().trim().min(1, 'Shop is required.'),
-  type: z.enum(['200_daily', '5000_monthly']),
+  type: z.string().trim().min(1, 'Plan tier is required.').max(64),
   amount: z.number().int().min(0).max(10_000_000).optional(),
   momoRef: z.string().trim().min(1, 'MoMo reference is required.').max(80),
   status: z.enum(['pending', 'paid']).default('paid'),

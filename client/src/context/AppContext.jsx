@@ -195,8 +195,18 @@ export function AppProvider({ children }) {
       if (typeof onError === 'function') onError(message);
       if (!silent) alert(message);
     };
-    if (products.length >= 10 && shop.plan === 'free') {
-      notifyError(t.context.freeLimitAlert);
+    const effectiveProductLimit =
+      shop?.planCapabilities?.productLimit !== undefined
+        ? shop.planCapabilities.productLimit
+        : shop.plan === 'free'
+          ? 10
+          : null;
+    if (effectiveProductLimit !== null && products.length >= effectiveProductLimit) {
+      notifyError(
+        shop.plan === 'free'
+          ? t.context.freeLimitAlert
+          : `${shop?.planCapabilities?.name || shop.plan} limit reached (${effectiveProductLimit} products)`
+      );
       return false;
     }
     try {

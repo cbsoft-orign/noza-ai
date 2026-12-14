@@ -31,6 +31,7 @@ export default function AdminShops() {
   const [feedback, setFeedback] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [plans, setPlans] = useState([]);
   const [createForm, setCreateForm] = useState({
     name: '',
     phone: '',
@@ -71,6 +72,20 @@ export default function AdminShops() {
   useEffect(() => {
     loadShops();
   }, [loadShops]);
+
+  useEffect(() => {
+    let active = true;
+    adminFetch('/api/admin/plans')
+      .then(({ res, data: payload }) => {
+        if (active && res.ok && payload?.ok && Array.isArray(payload.plans)) {
+          setPlans(payload.plans);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const openShopDetail = async (shopId, preserveFeedback = false) => {
     setSelectedId(shopId);
@@ -300,8 +315,8 @@ export default function AdminShops() {
       <div className={`rounded-2xl border p-5 space-y-4 ${surfaceClass}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className={`inline-flex items-center p-1 rounded-xl border ${dark ? 'bg-[#07090A] border-[#202829]' : 'bg-slate-100 border-slate-200'}`}>
-              {['all', 'free', 'daily', 'monthly'].map((plan) => (
+            <div className={`inline-flex flex-wrap items-center p-1 rounded-xl border ${dark ? 'bg-[#07090A] border-[#202829]' : 'bg-slate-100 border-slate-200'}`}>
+              {['all', ...(plans.length > 0 ? plans.map((p) => p.id) : ['free', 'daily', 'monthly'])].map((plan) => (
                 <button
                   key={plan}
                   type="button"
@@ -316,7 +331,7 @@ export default function AdminShops() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {plan === 'all' ? t.admin.all : plan}
+                  {plan === 'all' ? t.admin.all : plans.find((p) => p.id === plan)?.name || plan}
                 </button>
               ))}
             </div>
@@ -635,13 +650,22 @@ export default function AdminShops() {
                     <select
                       value={planOverride}
                       onChange={(e) => setPlanOverride(e.target.value)}
-                      className={`flex-1 px-3 py-2 rounded-xl border text-sm capitalize ${
+                      className={`flex-1 px-3 py-2 rounded-xl border text-sm ${
                         dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                       }`}
                     >
-                      <option value="free">Free Tier</option>
-                      <option value="daily">Daily (200 RWF)</option>
-                      <option value="monthly">Monthly (5,000 RWF)</option>
+                      {(plans.length > 0
+                        ? plans
+                        : [
+                            { id: 'free', name: 'Free Tier', priceRwf: 0 },
+                            { id: 'daily', name: 'Daily', priceRwf: 200 },
+                            { id: 'monthly', name: 'Monthly', priceRwf: 5000 },
+                          ]
+                      ).map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name}{Number(plan.priceRwf) > 0 ? ` (${Number(plan.priceRwf).toLocaleString()} RWF)` : ''}
+                        </option>
+                      ))}
                     </select>
                     <button
                       type="button"
@@ -897,19 +921,29 @@ export default function AdminShops() {
                   value={createForm.plan}
                   onChange={(e) => {
                     const nextPlan = e.target.value;
+                    const matched = plans.find((p) => p.id === nextPlan);
                     setCreateForm((f) => ({
                       ...f,
                       plan: nextPlan,
-                      credits: nextPlan === 'monthly' ? 200 : nextPlan === 'daily' ? 25 : 20,
+                      credits: matched?.credits ?? (nextPlan === 'monthly' ? 200 : nextPlan === 'daily' ? 25 : 20),
                     }));
                   }}
                   className={`w-full px-3 py-2 rounded-xl border text-sm ${
                     dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                 >
-                  <option value="free">Free Tier</option>
-                  <option value="daily">Daily</option>
-                  <option value="monthly">Monthly</option>
+                  {(plans.length > 0
+                    ? plans
+                    : [
+                        { id: 'free', name: 'Free Tier' },
+                        { id: 'daily', name: 'Daily' },
+                        { id: 'monthly', name: 'Monthly' },
+                      ]
+                  ).map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>

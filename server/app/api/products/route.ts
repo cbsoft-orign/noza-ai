@@ -48,14 +48,12 @@ export async function POST(request: NextRequest) {
     if (!shop) return NextResponse.json({ ok: false, message: 'Shop not found' }, { status: 404 });
     if (getEffectiveShopStatus(shop) === 'suspended') return suspendedShopResponse(shop);
     const { count } = await supabase.from('products').select('*', { count: 'exact', head: true }).eq('shop_id', shopId);
-    if (shop.plan === 'free') {
-      const freePlan = await getPlanByTier('free');
-      if (freePlan.productLimit !== null && (count ?? 0) >= freePlan.productLimit) {
-        return NextResponse.json(
-          { ok: false, message: `Free plan limit reached (${freePlan.productLimit} products)` },
-          { status: 409 }
-        );
-      }
+    const shopPlan = await getPlanByTier(String(shop.plan || 'free'));
+    if (shopPlan.productLimit !== null && (count ?? 0) >= shopPlan.productLimit) {
+      return NextResponse.json(
+        { ok: false, message: `${shopPlan.name} limit reached (${shopPlan.productLimit} products)` },
+        { status: 409 }
+      );
     }
 
     if (!String(body.name ?? '').trim()) {

@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
   }
 
   const planCfg = isShopOwner(auth)
-    ? await getPlanByTier((shopWithProvince.plan as 'free' | 'daily' | 'monthly') || 'free')
+    ? await getPlanByTier(String(shopWithProvince.plan || 'free'))
     : null;
 
   const safeShop = isShopOwner(auth)

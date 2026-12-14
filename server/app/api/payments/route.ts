@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { db, normalizePhone } from '@/lib/store';
-import { getPaymentPlans } from '@/lib/plans';
+import { findPlanByIdentifier, getPaymentPlans, getPlanPaymentType } from '@/lib/plans';
 import {
   getEffectiveShopStatus,
   forbiddenForWorkersResponse,
@@ -23,11 +23,16 @@ import {
   syncPawaPayPayment,
 } from '@/lib/pawapay';
 
-const PaymentSchema = z.object({
-  type: z.enum(['200_daily', '5000_monthly']),
-  phone: z.string().trim().min(1).max(32),
-  provider: z.string(),
-});
+const PaymentSchema = z
+  .object({
+    type: z.string().trim().min(1).max(64).optional(),
+    planId: z.string().trim().min(1).max(64).optional(),
+    phone: z.string().trim().min(1).max(32),
+    provider: z.string(),
+  })
+  .refine((data) => Boolean(data.type || data.planId), {
+    message: 'Select a payment plan.',
+  });
 
 export async function GET(request: NextRequest) {
   const auth = readShopSession(request);
@@ -59,10 +64,13 @@ export async function GET(request: NextRequest) {
     }
   }));
 
-  const { data, error } = await supabase
-    .from('payments')
-    .select('*')
-    .eq('shop_id', auth.shopId);
+  const [{ data, error }, plans] = await Promise.all([
+    supabase
+      .from('payments')
+      .select('*')
+      .eq('shop_id', auth.shopId),
+    getPaymentPlans(),
+  ]);
 
   if (error) {
     return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
@@ -71,7 +79,12 @@ export async function GET(request: NextRequest) {
   const items = (data ?? [])
     .map((item) => {
       const override = db.paymentOverrides?.[String(item.id)];
-      return override ? { ...item, ...override } : item;
+      const merged = override ? { ...item, ...override } : item;
+      const matchedPlan = findPlanByIdentifier(plans, String(merged.type ?? ''));
+      return {
+        ...merged,
+        plan_name: matchedPlan?.name ?? null,
+      };
     })
     .sort((a, b) =>
       String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))
@@ -92,7 +105,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const { type, provider: requestedProvider } = parsed.data;
+    const requestedPlanKey = (parsed.data.planId ?? parsed.data.type ?? '').trim();
+    const { provider: requestedProvider } = parsed.data;
     if (!isPawaPayProvider(requestedProvider)) {
       return NextResponse.json(
         { ok: false, message: 'Choose a supported mobile-money provider and enter a valid phone number.' },
@@ -123,13 +137,27 @@ export async function POST(request: NextRequest) {
       return suspendedShopResponse(shop);
     }
 
-    const configuredPlan = (await getPaymentPlans()).find((plan) => plan.paymentType === type);
-    if (!configuredPlan || !configuredPlan.active) {
+    const plans = await getPaymentPlans();
+    const configuredPlan = findPlanByIdentifier(plans, requestedPlanKey);
+    if (!configuredPlan) {
       return NextResponse.json(
-        { ok: false, message: `${configuredPlan?.name || 'This plan'} is currently unavailable.` },
+        { ok: false, message: 'Selected payment plan was not found.' },
         { status: 400 }
       );
     }
+    if (!configuredPlan.active) {
+      return NextResponse.json(
+        { ok: false, message: `${configuredPlan.name || 'This plan'} is currently unavailable.` },
+        { status: 400 }
+      );
+    }
+    if (configuredPlan.id === 'free' || configuredPlan.priceRwf <= 0) {
+      return NextResponse.json(
+        { ok: false, message: `${configuredPlan.name || 'This plan'} does not require mobile-money payment.` },
+        { status: 400 }
+      );
+    }
+    const type = getPlanPaymentType(configuredPlan) ?? configuredPlan.id;
     const expectedAmount = configuredPlan.priceRwf;
 
     const activeProviders = await getPawaPayProviders();
@@ -163,6 +191,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           { ok: false, message: 'A mobile-money payment is already pending. Check its status before starting another.' },
           { status: 409 }
+        );
+      }
+      if (error?.code === '23514' || error?.message?.includes('payments_type_check')) {
+        return NextResponse.json(
+          { ok: false, message: 'Database migration required to accept custom payment plans.' },
+          { status: 503 }
         );
       }
       return NextResponse.json({ ok: false, message: error?.message ?? 'Payment failed' }, { status: 500 });

@@ -144,13 +144,17 @@ function normalizeCustomPlan(raw: Partial<PaymentPlanConfig>): PaymentPlanConfig
   const features = Array.isArray(raw.features)
     ? raw.features.map((feature) => String(feature).trim()).filter(Boolean).slice(0, 8)
     : [];
+  const id = String(raw.id ?? '');
+  const normalizedPrice = Number.isFinite(priceRwf) && priceRwf >= 0 ? Math.round(priceRwf) : 0;
+  const rawPaymentType =
+    typeof raw.paymentType === 'string' && raw.paymentType.trim() ? raw.paymentType.trim() : null;
 
   return {
-    id: String(raw.id ?? ''),
-    paymentType: null,
+    id,
+    paymentType: normalizedPrice > 0 && id !== 'free' ? (rawPaymentType ?? (id || null)) : null,
     name: String(raw.name ?? '').trim(),
     description: String(raw.description ?? '').trim(),
-    priceRwf: Number.isFinite(priceRwf) && priceRwf >= 0 ? Math.round(priceRwf) : 0,
+    priceRwf: normalizedPrice,
     credits: Number.isFinite(credits) && credits >= 0 ? Math.round(credits) : 0,
     durationDays: Number.isFinite(durationDays) && durationDays >= 1 ? Math.round(durationDays) : 1,
     productLimit:
@@ -258,14 +262,47 @@ export async function getPaymentPlans(): Promise<PaymentPlanConfig[]> {
   return mergeWithDefaults(db.paymentPlans, deletedDefaultPlanIds);
 }
 
-export async function getPlanByTier(tier: Plan): Promise<PaymentPlanConfig> {
-  const plans = await getPaymentPlans();
-  return plans.find((p) => p.id === tier) ?? cloneDefaultPlans().find((p) => p.id === tier)!;
+export function getPlanPaymentType(
+  plan: Pick<PaymentPlanConfig, 'id' | 'paymentType' | 'priceRwf'>
+): string | null {
+  if (plan.paymentType) return plan.paymentType;
+  if (plan.id !== 'free' && plan.priceRwf > 0) return plan.id;
+  return null;
 }
 
-export async function getPlanByPaymentType(paymentType: '200_daily' | '5000_monthly'): Promise<PaymentPlanConfig> {
-  const tier: Plan = paymentType === '5000_monthly' ? 'monthly' : 'daily';
-  return getPlanByTier(tier);
+export function findPlanByIdentifier(
+  plans: readonly PaymentPlanConfig[],
+  identifier: string
+): PaymentPlanConfig | undefined {
+  const key = identifier.trim();
+  if (!key) return undefined;
+  return plans.find((plan) => plan.id === key || (plan.paymentType !== null && plan.paymentType === key));
+}
+
+export function resolvePlanTierFromPaymentType(
+  paymentType: string,
+  plans: readonly PaymentPlanConfig[] = DEFAULT_PAYMENT_PLANS
+): string {
+  const matched =
+    findPlanByIdentifier(plans, paymentType) ??
+    findPlanByIdentifier(DEFAULT_PAYMENT_PLANS, paymentType);
+  if (matched) return matched.id;
+  if (paymentType === '5000_monthly') return 'monthly';
+  if (paymentType === '200_daily') return 'daily';
+  return paymentType;
+}
+
+export async function getPlanByTier(tier: string): Promise<PaymentPlanConfig> {
+  const plans = await getPaymentPlans();
+  return plans.find((p) => p.id === tier)
+    ?? cloneDefaultPlans().find((p) => p.id === tier)
+    ?? cloneDefaultPlans()[0];
+}
+
+export async function getPlanByPaymentType(paymentType: string): Promise<PaymentPlanConfig | undefined> {
+  const plans = await getPaymentPlans();
+  return findPlanByIdentifier(plans, paymentType)
+    ?? findPlanByIdentifier(DEFAULT_PAYMENT_PLANS, paymentType);
 }
 
 export async function updatePaymentPlan(input: {
@@ -361,7 +398,11 @@ export async function createPaymentPlan(input: {
     suffix += 1;
   }
 
-  const plan = normalizeCustomPlan({ ...input, id, paymentType: null });
+  const plan = normalizeCustomPlan({
+    ...input,
+    id,
+    paymentType: input.priceRwf > 0 ? id : null,
+  });
   const nextPlans = [...plans, plan];
   await persistPaymentPlans(nextPlans);
   db.paymentPlans = nextPlans;

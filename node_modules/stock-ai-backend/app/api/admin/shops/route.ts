@@ -18,7 +18,7 @@ const CreateShopSchema = z.object({
   }),
   customVillageName: z.string().trim().min(2).max(80).optional(),
   ownerName: z.string().trim().max(120).optional(),
-  plan: z.enum(['free', 'daily', 'monthly']).optional(),
+  plan: z.string().trim().min(1).max(64).optional(),
   credits: z.number().int().min(0).max(100_000).optional(),
   status: z.enum(['active', 'suspended']).optional(),
 });
@@ -29,9 +29,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, message: 'Super Admin authentication required.' }, { status: 401 });
   }
 
-  const rawPlan = request.nextUrl.searchParams.get('plan');
-  const plan: 'all' | Plan =
-    rawPlan === 'free' || rawPlan === 'daily' || rawPlan === 'monthly' ? rawPlan : 'all';
+  const rawPlan = request.nextUrl.searchParams.get('plan')?.trim();
+  const plan: 'all' | Plan = rawPlan && rawPlan !== 'all' ? rawPlan : 'all';
 
   const rawStatus = request.nextUrl.searchParams.get('status');
   const status: 'all' | ShopStatus =

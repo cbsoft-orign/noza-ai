@@ -1,12 +1,12 @@
 import type { ProductUnit } from '@/lib/product-units';
 
-export type Plan = 'free' | 'daily' | 'monthly';
+export type Plan = 'free' | 'daily' | 'monthly' | (string & {});
 
 export type PlanTierId = string;
 
 export type PaymentPlanConfig = {
   id: PlanTierId;
-  paymentType: '200_daily' | '5000_monthly' | null;
+  paymentType: string | null;
   name: string;
   description: string;
   priceRwf: number;
@@ -36,7 +36,7 @@ export type Shop = {
   sector?: string | null;
   cell?: string | null;
   created_at: string;
-  plan: Plan;
+  plan: PlanTierId;
   credits: number;
   status?: ShopStatus;
   plan_expires_at?: string | null;
@@ -83,7 +83,7 @@ export type Payment = {
   id: string;
   shop_id: string;
   amount: number;
-  type: '200_daily' | '5000_monthly';
+  type: string;
   status: 'pending' | 'paid' | 'rejected';
   momo_ref: string;
   created_at?: string;
@@ -92,6 +92,8 @@ export type Payment = {
   review_note?: string | null;
   provider?: string | null;
   provider_status?: string | null;
+  credits_granted?: number;
+  duration_days?: number;
 };
 
 export type User = {
@@ -291,7 +293,7 @@ export function createDailyReport(shopId: string, date: string) {
   return newReport;
 }
 
-export function setShopPlan(shopId: string, plan: Plan) {
+export function setShopPlan(shopId: string, plan: PlanTierId) {
   const shop = db.shops.find((entry) => entry.id === shopId);
   if (!shop) return null;
   shop.plan = plan;

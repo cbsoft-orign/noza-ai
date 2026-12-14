@@ -8,7 +8,7 @@ const UpdateShopSchema = z.object({
   phone: z.string().trim().min(6).max(30).optional(),
   credits: z.number().int().min(0).max(100_000).optional(),
   creditsDelta: z.number().int().min(-10000).max(10000).optional(),
-  plan: z.enum(['free', 'daily', 'monthly']).optional(),
+  plan: z.string().trim().min(1).max(64).optional(),
   status: z.enum(['active', 'suspended']).optional(),
   suspendedReason: z.string().max(300).nullable().optional(),
 });

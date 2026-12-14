@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
   if (shopError) return NextResponse.json({ ok: false, message: shopError.message }, { status: 500 });
 
   const workerList = workers ?? [];
-  const planCfg = await getPlanByTier((shop?.plan as 'free' | 'daily' | 'monthly') || 'free');
+  const planCfg = await getPlanByTier(String(shop?.plan || 'free'));
 
   return NextResponse.json({
     ok: true,
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     if (workerCountError) return NextResponse.json({ ok: false, message: workerCountError.message }, { status: 500 });
     if (!shop) return NextResponse.json({ ok: false, message: 'Shop not found.' }, { status: 404 });
 
-    const planCfg = await getPlanByTier((shop.plan as 'free' | 'daily' | 'monthly') || 'free');
+    const planCfg = await getPlanByTier(String(shop.plan || 'free'));
     const usedWorkers = currentWorkerCount ?? 0;
     if (planCfg.workerLimit !== null && usedWorkers >= planCfg.workerLimit) {
       const limitMessage =

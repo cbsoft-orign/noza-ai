@@ -19,11 +19,19 @@ const PAYMENT_PROVIDERS = [
   },
 ];
 
+function getPlanPaymentKey(plan) {
+  return plan?.paymentType || plan?.id || '';
+}
+
+function isPlanPurchasable(plan) {
+  return Boolean(plan && plan.active !== false && plan.id !== 'free' && Number(plan.priceRwf) > 0);
+}
+
 export default function Billing() {
   const { shop, refreshShopData, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
-  const [selectedPlan, setSelectedPlan] = useState('200_daily');
+  const [selectedPlan, setSelectedPlan] = useState('');
   const [phone, setPhone] = useState(shop.phone || '');
   const [provider, setProvider] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -32,6 +40,7 @@ export default function Billing() {
   const [payments, setPayments] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [plans, setPlans] = useState([]);
+  const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState('');
 
   useEffect(() => {
@@ -48,12 +57,20 @@ export default function Billing() {
         throw new Error(data.message || 'Could not load payment plans.');
       }
       setPlans(data.plans);
+      const availablePaymentTypes = data.plans
+        .filter(isPlanPurchasable)
+        .map(getPlanPaymentKey);
+      setSelectedPlan((current) =>
+        availablePaymentTypes.includes(current) ? current : availablePaymentTypes[0] || ''
+      );
       setPlansError('');
     } catch (error) {
       console.error('Payment plan refresh failed', error);
       setPlansError(lang === 'rw'
         ? 'Ntibyashobotse kuvugurura amakuru ya gahunda z’ubwishyu.'
         : 'Could not refresh payment plan details. The displayed information may be outdated.');
+    } finally {
+      setLoadingPlans(false);
     }
   }, [lang]);
 
@@ -101,13 +118,15 @@ export default function Billing() {
     };
   }, [hasPendingPayments, loadPayments, loadPlans, refreshShopData]);
 
-  const freeCfg = plans.find((p) => p.id === 'free');
-  const dailyCfg = plans.find((p) => p.id === 'daily');
-  const monthlyCfg = plans.find((p) => p.id === 'monthly');
-  const dailyPrice = dailyCfg?.priceRwf ?? 200;
-  const monthlyPrice = monthlyCfg?.priceRwf ?? 5000;
-  const dailyActive = dailyCfg ? dailyCfg.active !== false : true;
-  const monthlyActive = monthlyCfg ? monthlyCfg.active !== false : true;
+  const freeCfg = plans.find((plan) => plan.id === 'free');
+  const dailyCfg = plans.find((plan) => plan.id === 'daily');
+  const monthlyCfg = plans.find((plan) => plan.id === 'monthly');
+  const dailyActive = Boolean(dailyCfg && dailyCfg.active !== false);
+  const monthlyActive = Boolean(monthlyCfg && monthlyCfg.active !== false);
+  const customPlans = plans.filter((plan) => !['free', 'daily', 'monthly'].includes(plan.id));
+  const selectedPlanConfig = plans.find(
+    (plan) => getPlanPaymentKey(plan) === selectedPlan || plan.id === selectedPlan
+  );
 
   const formatWorkerLimit = (cfg, fallback) => {
     const limit = cfg?.workerLimit !== undefined ? cfg.workerLimit : fallback;
@@ -194,8 +213,19 @@ export default function Billing() {
 
       {/* Plan Cards */}
       <div data-tour="billing-plans" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+        {loadingPlans && plans.length === 0 && [0, 1, 2].map((item) => (
+          <div
+            key={item}
+            className={`h-80 rounded-2xl border animate-pulse ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}
+          />
+        ))}
+        {!loadingPlans && plans.length === 0 && (
+          <p className={`col-span-full rounded-2xl border p-6 text-center text-sm ${dark ? 'bg-[#101516] border-[#202829] text-[#B4BABB]' : 'bg-white border-slate-200 text-slate-600'}`}>
+            {t.billing.noPlansAvailable}
+          </p>
+        )}
         {/* Starter Free Plan */}
-        <div
+        {freeCfg && <div
           className={`p-5 sm:p-6 rounded-2xl border transition-colors flex flex-col justify-between ${
             shop.plan === 'free'
               ? 'border-[#08D9C0]'
@@ -242,10 +272,10 @@ export default function Billing() {
               {shop.plan === 'free' ? t.billing.currentActive : 'Free Tier'}
             </span>
           </div>
-        </div>
+        </div>}
 
         {/* Daily Mobile Money Plan */}
-        <div
+        {dailyCfg && <div
           onClick={() => dailyActive && setSelectedPlan('200_daily')}
           className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
             !dailyActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
@@ -276,7 +306,7 @@ export default function Billing() {
               </div>
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
-              {dailyPrice.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{dailyCfg?.durationDays ? `/ ${dailyCfg.durationDays}d` : t.billing.perDay}</span>
+              {dailyCfg.priceRwf.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{dailyCfg.durationDays ? `/ ${dailyCfg.durationDays}d` : t.billing.perDay}</span>
             </h3>
             <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
               {dailyCfg?.description || t.billing.dailyDesc}
@@ -314,10 +344,10 @@ export default function Billing() {
           >
             {dailyActive ? t.billing.selectDaily : 'Unavailable'}
           </button>
-        </div>
+        </div>}
 
         {/* Monthly Mobile Money Plan */}
-        <div
+        {monthlyCfg && <div
           onClick={() => monthlyActive && setSelectedPlan('5000_monthly')}
           className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
             !monthlyActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
@@ -348,7 +378,7 @@ export default function Billing() {
               </div>
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
-              {monthlyPrice.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{monthlyCfg?.durationDays ? `/ ${monthlyCfg.durationDays}d` : t.billing.perMonth}</span>
+              {monthlyCfg.priceRwf.toLocaleString()} RWF <span className={`text-xs font-normal ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{monthlyCfg.durationDays ? `/ ${monthlyCfg.durationDays}d` : t.billing.perMonth}</span>
             </h3>
             <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
               {monthlyCfg?.description || t.billing.monthlyDesc}
@@ -386,7 +416,102 @@ export default function Billing() {
           >
             {monthlyActive ? t.billing.selectMonthly : 'Unavailable'}
           </button>
-        </div>
+        </div>}
+
+        {customPlans.map((plan) => {
+          const customPlanKey = getPlanPaymentKey(plan);
+          const customPurchasable = isPlanPurchasable(plan);
+          const isSelected = Boolean(customPlanKey && selectedPlan === customPlanKey);
+          return (
+            <div
+              key={plan.id}
+              onClick={() => customPurchasable && setSelectedPlan(customPlanKey)}
+              className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm relative ${
+                !customPurchasable ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+              } ${
+                isSelected
+                  ? 'border-[#08D9C0] ring-2 ring-[#08D9C0] shadow-lg shadow-[#08D9C0]/15'
+                  : dark
+                  ? 'border-[#202829] hover:border-slate-700'
+                  : 'border-slate-200 hover:border-slate-300'
+              } ${dark ? 'bg-[#101516]' : 'bg-white'}`}
+            >
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#08D9C0]">
+                    {plan.name}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {shop.plan === plan.id && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#08D9C0]/20 text-[#08D9C0]">
+                        {t.billing.currentActive}
+                      </span>
+                    )}
+                    {isSelected && (
+                      <div className="w-5 h-5 rounded-full bg-[#08D9C0] text-black flex items-center justify-center">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </div>
+                    )}
+                    {plan.active === false && (
+                      <span className={`text-[10px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {t.billing.unavailable}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <h3 className={`text-xl sm:text-2xl font-black ${dark ? 'text-white' : 'text-slate-900'}`}>
+                  {Number(plan.priceRwf).toLocaleString()} RWF
+                  <span className={`text-xs font-normal ml-1 ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+                    {plan.durationDays ? `/ ${plan.durationDays}d` : ''}
+                  </span>
+                </h3>
+                <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                  {plan.description}
+                </p>
+                <ul className={`space-y-2 mt-5 text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  {(plan.features || []).map((feature) => (
+                    <li key={`${plan.id}-${feature}`} className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-[#08D9C0] shrink-0" />
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-4 flex flex-wrap gap-1.5">
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
+                    {formatWorkerLimit(plan, null)}
+                  </span>
+                  {plan.workerPerformanceEnabled && (
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73]'}`}>
+                      {t.landing.workerPerformanceIncluded}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {customPurchasable ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedPlan(customPlanKey);
+                  }}
+                  className={`w-full py-3 rounded-xl font-bold text-xs sm:text-sm transition-all mt-6 active:scale-95 ${
+                    isSelected
+                      ? 'bg-[#08D9C0] text-black shadow-md shadow-[#08D9C0]/20'
+                      : dark
+                      ? 'bg-[#07090A] border border-[#202829] text-white hover:border-[#08D9C0]'
+                      : 'bg-slate-100 border border-slate-200 text-slate-800 hover:border-[#087E73]'
+                  }`}
+                >
+                  {lang === 'rw' ? `Hitamo ${plan.name}` : `Select ${plan.name}`}
+                </button>
+              ) : (
+                <p className={`mt-6 pt-4 border-t text-center text-xs font-semibold ${dark ? 'border-[#202829] text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                  {plan.active === false ? t.billing.unavailable : t.billing.onlinePurchaseUnavailable}
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Mobile Money Payment Form */}
@@ -405,9 +530,9 @@ export default function Billing() {
             </h3>
             <p className={`text-xs ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
               {t.billing.selectedPrefix}{' '}
-              {selectedPlan === '5000_monthly'
-                ? `${monthlyPrice.toLocaleString()} RWF ${monthlyCfg?.name || 'Monthly Plan'}`
-                : `${dailyPrice.toLocaleString()} RWF ${dailyCfg?.name || 'Daily Plan'}`}
+              {selectedPlanConfig
+                ? `${Number(selectedPlanConfig.priceRwf).toLocaleString()} RWF ${selectedPlanConfig.name}`
+                : t.billing.noPurchasablePlans}
             </p>
           </div>
         </div>
@@ -495,7 +620,7 @@ export default function Billing() {
 
           <button
             type="submit"
-            disabled={processing || hasPendingPayments || !provider}
+            disabled={processing || hasPendingPayments || !provider || !selectedPlan}
             className={`w-full py-3.5 rounded-xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 mt-4 disabled:opacity-50 ${
               dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
             }`}
@@ -555,7 +680,9 @@ export default function Billing() {
                       {p.momo_ref}
                     </td>
                     <td className={`py-3 px-4 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
-                      {p.type === '5000_monthly' ? 'Monthly' : 'Daily'}
+                      {p.plan_name ||
+                        plans.find((plan) => plan.id === p.type || plan.paymentType === p.type)?.name ||
+                        (p.type === '5000_monthly' ? 'Monthly' : p.type === '200_daily' ? 'Daily' : p.type)}
                     </td>
                     <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
                       {Number(p.amount).toLocaleString()} RWF

@@ -5,10 +5,12 @@ import { getTranslations } from '../../data/translations';
 
 const MINUTE_MS = 60 * 1000;
 
-function getPlanName(plan, t) {
-  if (plan === 'monthly') return t.dashboard.monthlyPlanName;
-  if (plan === 'daily') return t.dashboard.dailyPlanName;
-  return t.billing.freePlan;
+function getPlanName(shop, t) {
+  if (shop?.planCapabilities?.name) return shop.planCapabilities.name;
+  if (shop?.plan === 'monthly') return t.dashboard.monthlyPlanName;
+  if (shop?.plan === 'daily') return t.dashboard.dailyPlanName;
+  if (!shop?.plan || shop.plan === 'free') return t.billing.freePlan;
+  return shop.plan;
 }
 
 function formatRemainingTime(milliseconds, t) {
@@ -70,7 +72,7 @@ export default function SubscriptionStatus({ shop, theme, lang }) {
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <h3 className={`text-lg font-extrabold ${dark ? 'text-white' : 'text-slate-900'}`}>
-                {getPlanName(shop.plan, t)}
+                {getPlanName(shop, t)}
               </h3>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
