@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react';
-import { FileText, TrendingUp, DollarSign, Send, CheckCircle2, ShoppingBag, Download, Trophy } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { FileText, TrendingUp, DollarSign, Send, CheckCircle2, ShoppingBag, Download, Trophy, Lock } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
 import { getTranslations } from '../data/translations';
 import { formatUnitLabel } from '../data/productUnits';
 
 export default function Reports() {
+  const navigate = useNavigate();
   const { sales, shop, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
+  const canViewWorkerPerformance =
+    shop?.planCapabilities?.workerPerformanceEnabled !== undefined
+      ? Boolean(shop.planCapabilities.workerPerformanceEnabled)
+      : shop?.plan === 'monthly';
   const [triggering, setTriggering] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
@@ -127,11 +133,13 @@ export default function Reports() {
       pdf.text(`Cash: ${money(cashRevenue)}`, margin, 44);
       pdf.text(`MTN MoMo: ${money(momoRevenue)}`, margin + 92, 44);
       pdf.text(`Airtel Money: ${money(airtelRevenue)}`, margin + 184, 44);
-      pdf.text(`${cleanText(t.reports.bestWorker)}: ${cleanText(bestWorker?.name || t.reports.noWorkerSales)}`, margin, 50);
-      if (bestWorker) pdf.text(`${cleanText(t.reports.colWorkerRevenue)}: ${money(bestWorker.revenue)}`, margin + 150, 50);
+      if (canViewWorkerPerformance) {
+        pdf.text(`${cleanText(t.reports.bestWorker)}: ${cleanText(bestWorker?.name || t.reports.noWorkerSales)}`, margin, 50);
+        if (bestWorker) pdf.text(`${cleanText(t.reports.colWorkerRevenue)}: ${money(bestWorker.revenue)}`, margin + 150, 50);
+      }
 
       const columns = ['Date / time', 'Product', 'Quantity', 'Revenue', 'Profit', 'Payment', 'Sold by'];
-      let y = 61;
+      let y = canViewWorkerPerformance ? 61 : 55;
       const drawTableHeader = () => {
         pdf.setFillColor(8, 217, 192);
         pdf.rect(margin, y - 4.5, pageWidth - margin * 2, 8, 'F');
@@ -415,7 +423,7 @@ export default function Reports() {
             <h3 className={`font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>{t.reports.workerPerformance}</h3>
             <p className={`mt-1 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.workerPerformanceHint}</p>
           </div>
-          {bestWorker && (
+          {canViewWorkerPerformance && bestWorker && (
             <div className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 ${dark ? 'border-[#242D2F] bg-[#07090A]' : 'border-teal-200 bg-teal-50'}`}>
               <Trophy className="h-5 w-5 text-amber-500" />
               <div>
@@ -426,36 +434,65 @@ export default function Reports() {
             </div>
           )}
         </div>
-        {workerStats.length === 0 ? (
-          <p className={`px-5 py-6 text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.noWorkerSales}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className={`${dark ? 'bg-[#0C1112] text-slate-300' : 'bg-slate-50 text-slate-600'} text-xs uppercase tracking-wide`}>
-                <tr>
-                  <th className="px-5 py-3">{t.reports.colWorker}</th>
-                  <th className="px-5 py-3">{t.reports.colWorkerSales}</th>
-                  <th className="px-5 py-3">{t.reports.colWorkerRevenue}</th>
-                  <th className="px-5 py-3">{t.reports.colWorkerProfit}</th>
-                </tr>
-              </thead>
-              <tbody className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
-                {workerStats.map((worker, index) => (
-                  <tr key={worker.id} className={index === 0 ? (dark ? 'bg-white/[0.03]' : 'bg-teal-50/60') : ''}>
-                    <td className={`px-5 py-3 font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
-                      {index === 0 && <Trophy className="mr-2 inline h-4 w-4 text-amber-500" />}
-                      {worker.name}
-                    </td>
-                    <td className={`px-5 py-3 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{worker.sales}</td>
-                    <td className={`px-5 py-3 font-bold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.revenue.toLocaleString()}</td>
-                    <td className={`px-5 py-3 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.profit.toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {!canViewWorkerPerformance ? (
+          <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${dark ? 'bg-[#07090A] border-[#242D2F] text-amber-400' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
+                <Lock className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className={`text-sm font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                  {t.reports.workerPerfLockedTitle}
+                </h4>
+                <p className={`text-xs mt-1 max-w-xl ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
+                  {t.reports.workerPerfLockedDesc}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/billing')}
+              className={`px-4 py-2.5 rounded-xl font-bold text-xs shrink-0 transition ${
+                dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+              }`}
+            >
+              {t.reports.upgradeForWorkerPerf}
+            </button>
           </div>
+        ) : (
+          <>
+            {workerStats.length === 0 ? (
+              <p className={`px-5 py-6 text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.noWorkerSales}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className={`${dark ? 'bg-[#0C1112] text-slate-300' : 'bg-slate-50 text-slate-600'} text-xs uppercase tracking-wide`}>
+                    <tr>
+                      <th className="px-5 py-3">{t.reports.colWorker}</th>
+                      <th className="px-5 py-3">{t.reports.colWorkerSales}</th>
+                      <th className="px-5 py-3">{t.reports.colWorkerRevenue}</th>
+                      <th className="px-5 py-3">{t.reports.colWorkerProfit}</th>
+                    </tr>
+                  </thead>
+                  <tbody className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
+                    {workerStats.map((worker, index) => (
+                      <tr key={worker.id} className={index === 0 ? (dark ? 'bg-white/[0.03]' : 'bg-teal-50/60') : ''}>
+                        <td className={`px-5 py-3 font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                          {index === 0 && <Trophy className="mr-2 inline h-4 w-4 text-amber-500" />}
+                          {worker.name}
+                        </td>
+                        <td className={`px-5 py-3 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{worker.sales}</td>
+                        <td className={`px-5 py-3 font-bold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.revenue.toLocaleString()}</td>
+                        <td className={`px-5 py-3 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.profit.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className={`border-t px-5 py-3 text-xs ${dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-600'}`}>{t.reports.historicalWorkerNote}</p>
+          </>
         )}
-        <p className={`border-t px-5 py-3 text-xs ${dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-600'}`}>{t.reports.historicalWorkerNote}</p>
       </section>
 
       {/* Transaction Log Container */}

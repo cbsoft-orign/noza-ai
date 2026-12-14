@@ -10,6 +10,8 @@ const CreatePlanSchema = z.object({
   credits: z.number().int().min(0).max(100_000),
   durationDays: z.number().int().min(1).max(3650),
   productLimit: z.number().int().min(1).max(100_000).nullable(),
+  workerLimit: z.number().int().min(0).max(100_000).nullable().default(null),
+  workerPerformanceEnabled: z.boolean().default(false),
   active: z.boolean(),
   features: z.array(z.string().trim().min(1).max(120)).min(1).max(8),
 });

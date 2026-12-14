@@ -10,6 +10,8 @@ const UpdatePlanSchema = z.object({
   credits: z.number().int().min(0).max(100_000).optional(),
   durationDays: z.number().int().min(0).max(3650).optional(),
   productLimit: z.number().int().min(1).max(100_000).nullable().optional(),
+  workerLimit: z.number().int().min(0).max(100_000).nullable().optional(),
+  workerPerformanceEnabled: z.boolean().optional(),
   active: z.boolean().optional(),
   features: z.array(z.string().trim().min(1).max(120)).min(1).max(8).optional(),
 });

@@ -14,9 +14,12 @@ export const DEFAULT_PAYMENT_PLANS: PaymentPlanConfig[] = [
     credits: 20,
     durationDays: 0,
     productLimit: 10,
+    workerLimit: 1,
+    workerPerformanceEnabled: false,
     active: true,
     features: [
       'Up to 10 products',
+      '1 worker account',
       '20 starter AI credits',
       'Basic POS & stock tracking',
     ],
@@ -30,9 +33,12 @@ export const DEFAULT_PAYMENT_PLANS: PaymentPlanConfig[] = [
     credits: 25,
     durationDays: 1,
     productLimit: null,
+    workerLimit: 3,
+    workerPerformanceEnabled: false,
     active: true,
     features: [
       'Unlimited products',
+      'Up to 3 worker accounts',
       '25 credits per top-up',
       'Kinyarwanda Voice TTS',
     ],
@@ -46,20 +52,36 @@ export const DEFAULT_PAYMENT_PLANS: PaymentPlanConfig[] = [
     credits: 200,
     durationDays: 30,
     productLimit: null,
+    workerLimit: null,
+    workerPerformanceEnabled: true,
     active: true,
     features: [
       'Unlimited products & sales',
+      'Unlimited workers & performance reports',
       '200 monthly credits',
       'Priority AI & multi-worker support',
     ],
   },
 ];
 
+const DEFAULT_PLAN_IDS = new Set(DEFAULT_PAYMENT_PLANS.map((plan) => plan.id));
+let deletedDefaultPlanIds = new Set<string>();
+
 function cloneDefaultPlans(): PaymentPlanConfig[] {
   return DEFAULT_PAYMENT_PLANS.map((plan) => ({
     ...plan,
     features: [...plan.features],
   }));
+}
+
+function normalizeWorkerLimit(rawValue: unknown, fallback: number | null): number | null {
+  if (rawValue === null) return null;
+  if (rawValue === undefined || rawValue === '') return fallback;
+  const parsed = Number(rawValue);
+  if (Number.isFinite(parsed) && parsed >= 0) {
+    return Math.round(parsed);
+  }
+  return fallback;
 }
 
 function normalizePlanEntry(raw: Partial<PaymentPlanConfig>, fallback: PaymentPlanConfig): PaymentPlanConfig {
@@ -87,6 +109,12 @@ function normalizePlanEntry(raw: Partial<PaymentPlanConfig>, fallback: PaymentPl
     productLimit = Math.round(Number(raw.productLimit));
   }
 
+  const workerLimit = normalizeWorkerLimit(raw.workerLimit, fallback.workerLimit);
+  const workerPerformanceEnabled =
+    typeof raw.workerPerformanceEnabled === 'boolean'
+      ? raw.workerPerformanceEnabled
+      : fallback.workerPerformanceEnabled;
+
   const features = Array.isArray(raw.features)
     ? raw.features.map((f) => String(f).trim()).filter(Boolean).slice(0, 8)
     : [...fallback.features];
@@ -100,6 +128,8 @@ function normalizePlanEntry(raw: Partial<PaymentPlanConfig>, fallback: PaymentPl
     credits,
     durationDays,
     productLimit,
+    workerLimit,
+    workerPerformanceEnabled,
     active: fallback.id === 'free' ? true : typeof raw.active === 'boolean' ? raw.active : fallback.active,
     features: features.length > 0 ? features : [...fallback.features],
   };
@@ -110,6 +140,7 @@ function normalizeCustomPlan(raw: Partial<PaymentPlanConfig>): PaymentPlanConfig
   const credits = Number(raw.credits);
   const durationDays = Number(raw.durationDays);
   const productLimit = raw.productLimit === null ? null : Number(raw.productLimit);
+  const workerLimit = normalizeWorkerLimit(raw.workerLimit, null);
   const features = Array.isArray(raw.features)
     ? raw.features.map((feature) => String(feature).trim()).filter(Boolean).slice(0, 8)
     : [];
@@ -128,28 +159,61 @@ function normalizeCustomPlan(raw: Partial<PaymentPlanConfig>): PaymentPlanConfig
         : Number.isFinite(productLimit) && productLimit >= 1
           ? Math.round(productLimit)
           : null,
+    workerLimit,
+    workerPerformanceEnabled: Boolean(raw.workerPerformanceEnabled),
     active: typeof raw.active === 'boolean' ? raw.active : true,
     features,
   };
 }
 
-function mergeWithDefaults(candidate: unknown): PaymentPlanConfig[] {
-  if (!Array.isArray(candidate)) return cloneDefaultPlans();
+function readStoredPaymentPlans(candidate: unknown): {
+  plans: unknown;
+  deletedPlanIds: Set<string>;
+} {
+  if (Array.isArray(candidate)) {
+    return { plans: candidate, deletedPlanIds: new Set() };
+  }
+  if (!candidate || typeof candidate !== 'object') {
+    return { plans: null, deletedPlanIds: new Set() };
+  }
+
+  const stored = candidate as Record<string, unknown>;
+  const deletedPlanIds = new Set(
+    Array.isArray(stored.deletedPlanIds)
+      ? stored.deletedPlanIds.filter(
+          (id): id is string => typeof id === 'string' && DEFAULT_PLAN_IDS.has(id)
+        )
+      : []
+  );
+  return {
+    plans: Array.isArray(stored.plans) ? stored.plans : null,
+    deletedPlanIds,
+  };
+}
+
+function mergeWithDefaults(
+  candidate: unknown,
+  deletedPlanIds: ReadonlySet<string> = new Set()
+): PaymentPlanConfig[] {
   const byId = new Map<string, Partial<PaymentPlanConfig>>();
-  for (const item of candidate) {
+  for (const item of Array.isArray(candidate) ? candidate : []) {
     if (item && typeof item === 'object' && 'id' in item) {
       byId.set(String((item as { id: unknown }).id), item as Partial<PaymentPlanConfig>);
     }
   }
-  const defaultIds = new Set(DEFAULT_PAYMENT_PLANS.map((plan) => plan.id));
-  const defaultPlans = DEFAULT_PAYMENT_PLANS.map((def) => normalizePlanEntry(byId.get(def.id) ?? {}, def));
+  const defaultPlans = DEFAULT_PAYMENT_PLANS
+    .filter((plan) => !deletedPlanIds.has(plan.id))
+    .map((def) => normalizePlanEntry(byId.get(def.id) ?? {}, def));
   const customPlans = [...byId.entries()]
-    .filter(([id]) => !defaultIds.has(id) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
+    .filter(([id]) => !DEFAULT_PLAN_IDS.has(id) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
     .map(([, raw]) => normalizeCustomPlan(raw));
   return [...defaultPlans, ...customPlans];
 }
 
-async function persistPaymentPlans(plans: PaymentPlanConfig[]): Promise<void> {
+async function persistPaymentPlans(
+  plans: PaymentPlanConfig[],
+  deletedPlanIds: ReadonlySet<string> = deletedDefaultPlanIds
+): Promise<void> {
   if (!supabase) return;
 
   const { error } = await supabase
@@ -157,7 +221,7 @@ async function persistPaymentPlans(plans: PaymentPlanConfig[]): Promise<void> {
     .upsert(
       {
         key: PAYMENT_PLANS_KEY,
-        value: plans,
+        value: { plans, deletedPlanIds: [...deletedPlanIds] },
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'key' }
@@ -177,7 +241,9 @@ export async function getPaymentPlans(): Promise<PaymentPlanConfig[]> {
         .maybeSingle();
 
       if (!error && data?.value) {
-        const merged = mergeWithDefaults(data.value);
+        const stored = readStoredPaymentPlans(data.value);
+        deletedDefaultPlanIds = stored.deletedPlanIds;
+        const merged = mergeWithDefaults(stored.plans, deletedDefaultPlanIds);
         db.paymentPlans = merged;
         return merged;
       }
@@ -186,10 +252,10 @@ export async function getPaymentPlans(): Promise<PaymentPlanConfig[]> {
     }
   }
 
-  if (!db.paymentPlans || db.paymentPlans.length === 0) {
+  if ((!db.paymentPlans || db.paymentPlans.length === 0) && deletedDefaultPlanIds.size === 0) {
     db.paymentPlans = cloneDefaultPlans();
   }
-  return mergeWithDefaults(db.paymentPlans);
+  return mergeWithDefaults(db.paymentPlans, deletedDefaultPlanIds);
 }
 
 export async function getPlanByTier(tier: Plan): Promise<PaymentPlanConfig> {
@@ -210,6 +276,8 @@ export async function updatePaymentPlan(input: {
   credits?: number;
   durationDays?: number;
   productLimit?: number | null;
+  workerLimit?: number | null;
+  workerPerformanceEnabled?: boolean;
   active?: boolean;
   features?: string[];
   adminEmail: string;
@@ -229,6 +297,10 @@ export async function updatePaymentPlan(input: {
     ...(input.credits !== undefined ? { credits: input.credits } : {}),
     ...(input.durationDays !== undefined ? { durationDays: input.durationDays } : {}),
     ...(input.productLimit !== undefined ? { productLimit: input.productLimit } : {}),
+    ...(input.workerLimit !== undefined ? { workerLimit: input.workerLimit } : {}),
+    ...(input.workerPerformanceEnabled !== undefined
+      ? { workerPerformanceEnabled: input.workerPerformanceEnabled }
+      : {}),
     ...(input.active !== undefined ? { active: input.active } : {}),
     ...(input.features !== undefined ? { features: input.features } : {}),
   };
@@ -252,6 +324,8 @@ export async function updatePaymentPlan(input: {
       credits: updated.credits,
       durationDays: updated.durationDays,
       productLimit: updated.productLimit,
+      workerLimit: updated.workerLimit,
+      workerPerformanceEnabled: updated.workerPerformanceEnabled,
       active: updated.active,
     },
   });
@@ -266,6 +340,8 @@ export async function createPaymentPlan(input: {
   credits: number;
   durationDays: number;
   productLimit: number | null;
+  workerLimit: number | null;
+  workerPerformanceEnabled: boolean;
   active: boolean;
   features: string[];
   adminEmail: string;
@@ -305,10 +381,6 @@ export async function deletePaymentPlan(input: {
   id: string;
   adminEmail: string;
 }): Promise<{ ok: boolean; statusCode: number; message?: string; plans?: PaymentPlanConfig[] }> {
-  if (DEFAULT_PAYMENT_PLANS.some((plan) => plan.id === input.id)) {
-    return { ok: false, statusCode: 400, message: 'Built-in payment plans cannot be deleted.' };
-  }
-
   const currentPlans = await getPaymentPlans();
   const plan = currentPlans.find((item) => item.id === input.id);
   if (!plan) {
@@ -316,7 +388,12 @@ export async function deletePaymentPlan(input: {
   }
 
   const nextPlans = currentPlans.filter((item) => item.id !== input.id);
-  await persistPaymentPlans(nextPlans);
+  const nextDeletedPlanIds = new Set(deletedDefaultPlanIds);
+  if (DEFAULT_PLAN_IDS.has(input.id)) {
+    nextDeletedPlanIds.add(input.id);
+  }
+  await persistPaymentPlans(nextPlans, nextDeletedPlanIds);
+  deletedDefaultPlanIds = nextDeletedPlanIds;
   db.paymentPlans = nextPlans;
 
   await recordAdminAudit({

@@ -67,15 +67,12 @@ async function readStoredCredential(): Promise<AdminCredentialRecord | null> {
 export async function getAdminAuthStatus(): Promise<{
   envConfigured: boolean;
   setupRequired: boolean;
-  configuredEmailHint: string | null;
 }> {
   const envPassword = process.env.SUPER_ADMIN_PASSWORD?.trim() ?? '';
-  const envEmail = process.env.SUPER_ADMIN_EMAIL?.trim() ?? '';
   if (envPassword) {
     return {
       envConfigured: true,
       setupRequired: false,
-      configuredEmailHint: envEmail || null,
     };
   }
 
@@ -83,7 +80,6 @@ export async function getAdminAuthStatus(): Promise<{
   return {
     envConfigured: false,
     setupRequired: !stored,
-    configuredEmailHint: stored?.email ?? null,
   };
 }
 

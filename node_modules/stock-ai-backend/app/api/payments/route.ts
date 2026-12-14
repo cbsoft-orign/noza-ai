@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { db, normalizePhone } from '@/lib/store';
-import { getPlanByPaymentType } from '@/lib/plans';
+import { getPaymentPlans } from '@/lib/plans';
 import {
   getEffectiveShopStatus,
   forbiddenForWorkersResponse,
@@ -123,10 +123,10 @@ export async function POST(request: NextRequest) {
       return suspendedShopResponse(shop);
     }
 
-    const configuredPlan = await getPlanByPaymentType(type);
-    if (!configuredPlan.active) {
+    const configuredPlan = (await getPaymentPlans()).find((plan) => plan.paymentType === type);
+    if (!configuredPlan || !configuredPlan.active) {
       return NextResponse.json(
-        { ok: false, message: `${configuredPlan.name} is currently unavailable.` },
+        { ok: false, message: `${configuredPlan?.name || 'This plan'} is currently unavailable.` },
         { status: 400 }
       );
     }

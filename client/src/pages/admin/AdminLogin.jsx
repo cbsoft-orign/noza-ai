@@ -15,7 +15,7 @@ export default function AdminLogin() {
 
   const [checking, setChecking] = useState(true);
   const [setupRequired, setSetupRequired] = useState(false);
-  const [email, setEmail] = useState('admin@noza.rw');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -34,9 +34,6 @@ export default function AdminLogin() {
           setError(data?.message || t.auth.backendUnavailable);
         }
         setSetupRequired(Boolean(data?.setupRequired));
-        if (data?.configuredEmailHint) {
-          setEmail(data.configuredEmailHint);
-        }
       })
       .catch(() => {
         if (active) setError(t.auth.backendUnavailable);
@@ -181,7 +178,7 @@ export default function AdminLogin() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@noza.rw"
+                  placeholder="Email address"
                   autoComplete="email"
                   required
                   className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${

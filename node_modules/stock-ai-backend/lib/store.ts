@@ -13,6 +13,8 @@ export type PaymentPlanConfig = {
   credits: number;
   durationDays: number;
   productLimit: number | null;
+  workerLimit: number | null;
+  workerPerformanceEnabled: boolean;
   active: boolean;
   features: string[];
 };

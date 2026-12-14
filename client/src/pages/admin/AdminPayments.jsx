@@ -61,6 +61,8 @@ export default function AdminPayments() {
     credits: 0,
     durationDays: 30,
     productLimit: '',
+    workerLimit: '',
+    workerPerformanceEnabled: false,
     featuresText: '',
   });
 
@@ -260,6 +262,11 @@ export default function AdminPayments() {
             plan.productLimit === '' || plan.productLimit === null
               ? null
               : Number(plan.productLimit),
+          workerLimit:
+            plan.workerLimit === '' || plan.workerLimit === null || plan.workerLimit === undefined
+              ? null
+              : Number(plan.workerLimit),
+          workerPerformanceEnabled: Boolean(plan.workerPerformanceEnabled),
           active: plan.id === 'free' ? true : Boolean(plan.active),
           features: features.length > 0 ? features : undefined,
         }),
@@ -295,6 +302,8 @@ export default function AdminPayments() {
           credits: Number(createPlanForm.credits),
           durationDays: Number(createPlanForm.durationDays),
           productLimit: createPlanForm.productLimit === '' ? null : Number(createPlanForm.productLimit),
+          workerLimit: createPlanForm.workerLimit === '' ? null : Number(createPlanForm.workerLimit),
+          workerPerformanceEnabled: Boolean(createPlanForm.workerPerformanceEnabled),
           active: true,
           features,
         }),
@@ -308,6 +317,8 @@ export default function AdminPayments() {
           credits: 0,
           durationDays: 30,
           productLimit: '',
+          workerLimit: '',
+          workerPerformanceEnabled: false,
           featuresText: '',
         });
         setFeedback({ type: 'success', text: `Plan "${payload.plan.name}" created.` });
@@ -703,21 +714,19 @@ export default function AdminPayments() {
                       </label>
                     )}
                   </div>
-                  {plan.id !== 'free' && plan.id !== 'daily' && plan.id !== 'monthly' && (
-                    <button
-                      type="button"
-                      onClick={() => setDeletingPlan(plan)}
-                      disabled={savingPlanId === plan.id}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-                        dark
-                          ? 'border-red-900/60 text-red-400 hover:border-red-500'
-                          : 'border-red-200 text-red-600 hover:border-red-400'
-                      }`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete plan
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDeletingPlan(plan)}
+                    disabled={savingPlanId === plan.id}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                      dark
+                        ? 'border-red-900/60 text-red-400 hover:border-red-500'
+                        : 'border-red-200 text-red-600 hover:border-red-400'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete plan
+                  </button>
 
                   <div>
                     <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>Plan Name</label>
@@ -799,7 +808,53 @@ export default function AdminPayments() {
                         }`}
                       />
                     </div>
+                    <div className="col-span-2">
+                      <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>
+                        Worker Limit (blank = Unlimited, 0 = None)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Unlimited"
+                        value={plan.workerLimit ?? ''}
+                        onChange={(e) =>
+                          updatePlanDraft(plan.id, {
+                            workerLimit: e.target.value === '' ? null : Number(e.target.value),
+                          })
+                        }
+                        className={`w-full px-3 py-2 rounded-xl border text-sm font-mono tabular-nums ${
+                          dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                        }`}
+                      />
+                    </div>
                   </div>
+
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition ${
+                      plan.workerPerformanceEnabled
+                        ? dark
+                          ? 'bg-[#08D9C0]/10 border-[#08D9C0]/40'
+                          : 'bg-teal-50 border-teal-200'
+                        : dark
+                        ? 'bg-[#07090A] border-[#202829]'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(plan.workerPerformanceEnabled)}
+                      onChange={(e) => updatePlanDraft(plan.id, { workerPerformanceEnabled: e.target.checked })}
+                      className="mt-0.5 accent-[#08D9C0] w-4 h-4 rounded shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className={`block text-xs font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                        Worker Performance Reports
+                      </span>
+                      <span className={`block text-[11px] mt-0.5 ${mutedText}`}>
+                        Allow owners on this plan to view worker sales leaderboards &amp; top performer stats.
+                      </span>
+                    </span>
+                  </label>
 
                   <div>
                     <label className={`block text-[11px] font-semibold mb-1 ${mutedText}`}>
@@ -1115,6 +1170,39 @@ export default function AdminPayments() {
                     className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>
+                    Worker Limit (blank = Unlimited, 0 = None)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    placeholder="Unlimited"
+                    value={createPlanForm.workerLimit}
+                    onChange={(e) => setCreatePlanForm((form) => ({ ...form, workerLimit: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border text-sm ${dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`}
+                  />
+                </div>
+                <label
+                  className={`flex items-center gap-2.5 rounded-xl border p-3 cursor-pointer mt-2 sm:mt-4 ${
+                    dark ? 'bg-[#07090A] border-[#202829]' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(createPlanForm.workerPerformanceEnabled)}
+                    onChange={(e) =>
+                      setCreatePlanForm((form) => ({ ...form, workerPerformanceEnabled: e.target.checked }))
+                    }
+                    className="accent-[#08D9C0] w-4 h-4 rounded shrink-0"
+                  />
+                  <span className={`text-xs font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                    Enable Worker Performance Reports
+                  </span>
+                </label>
               </div>
               <div>
                 <label className={`block text-xs font-semibold mb-1 ${mutedText}`}>Features (one per line)</label>

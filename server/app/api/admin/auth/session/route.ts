@@ -12,7 +12,6 @@ export async function GET(request: NextRequest) {
         authenticated: false,
         setupRequired: status.setupRequired,
         envConfigured: status.envConfigured,
-        configuredEmailHint: status.configuredEmailHint,
       },
       { status: 401 }
     );

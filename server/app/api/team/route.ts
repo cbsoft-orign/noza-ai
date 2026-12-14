@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { normalizePhone } from '@/lib/store';
+import { getPlanByTier } from '@/lib/plans';
 import { supabase } from '@/lib/supabase';
 import { hashShopPassword } from '@/lib/shop-password';
 import { isValidShopEmail, normalizeShopEmail } from '@/lib/shop-email';
 import {
+  ensureActiveShop,
   forbiddenForWorkersResponse,
   isShopOwner,
   readShopSession,
@@ -15,14 +17,36 @@ export async function GET(request: NextRequest) {
   if (!isShopOwner(session)) return forbiddenForWorkersResponse();
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
 
-  const { data: workers, error } = await supabase
-    .from('users')
-    .select('id, name, phone, email, role')
-    .eq('shop_id', session.shopId)
-    .eq('role', 'worker')
-    .order('name');
+  const [{ data: workers, error }, { data: shop, error: shopError }] = await Promise.all([
+    supabase
+      .from('users')
+      .select('id, name, phone, email, role')
+      .eq('shop_id', session.shopId)
+      .eq('role', 'worker')
+      .order('name'),
+    supabase
+      .from('shops')
+      .select('plan')
+      .eq('id', session.shopId)
+      .maybeSingle(),
+  ]);
   if (error) return NextResponse.json({ ok: false, message: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, workers: workers ?? [] });
+  if (shopError) return NextResponse.json({ ok: false, message: shopError.message }, { status: 500 });
+
+  const workerList = workers ?? [];
+  const planCfg = await getPlanByTier((shop?.plan as 'free' | 'daily' | 'monthly') || 'free');
+
+  return NextResponse.json({
+    ok: true,
+    workers: workerList,
+    entitlements: {
+      planId: planCfg.id,
+      planName: planCfg.name,
+      workerLimit: planCfg.workerLimit,
+      workerPerformanceEnabled: planCfg.workerPerformanceEnabled,
+      currentWorkers: workerList.length,
+    },
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -30,6 +54,9 @@ export async function POST(request: NextRequest) {
   if (!session) return NextResponse.json({ ok: false, message: 'Session expired. Please sign in again.' }, { status: 401 });
   if (!isShopOwner(session)) return forbiddenForWorkersResponse();
   if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
+
+  const activeCheck = await ensureActiveShop(session.shopId);
+  if (!activeCheck.ok) return activeCheck.response;
 
   try {
     const body = await request.json();
@@ -48,13 +75,42 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, message: 'Password must be between 8 and 128 characters.' }, { status: 400 });
     }
 
-    const { data: shop, error: shopError } = await supabase
-      .from('shops')
-      .select('phone')
-      .eq('id', session.shopId)
-      .maybeSingle();
+    const [{ data: shop, error: shopError }, { count: currentWorkerCount, error: workerCountError }] = await Promise.all([
+      supabase
+        .from('shops')
+        .select('phone, plan')
+        .eq('id', session.shopId)
+        .maybeSingle(),
+      supabase
+        .from('users')
+        .select('id', { count: 'exact', head: true })
+        .eq('shop_id', session.shopId)
+        .eq('role', 'worker'),
+    ]);
     if (shopError) return NextResponse.json({ ok: false, message: shopError.message }, { status: 500 });
+    if (workerCountError) return NextResponse.json({ ok: false, message: workerCountError.message }, { status: 500 });
     if (!shop) return NextResponse.json({ ok: false, message: 'Shop not found.' }, { status: 404 });
+
+    const planCfg = await getPlanByTier((shop.plan as 'free' | 'daily' | 'monthly') || 'free');
+    const usedWorkers = currentWorkerCount ?? 0;
+    if (planCfg.workerLimit !== null && usedWorkers >= planCfg.workerLimit) {
+      const limitMessage =
+        planCfg.workerLimit === 0
+          ? `Your ${planCfg.name} plan does not allow worker accounts. Upgrade your plan to add workers.`
+          : `Worker limit reached (${usedWorkers}/${planCfg.workerLimit} workers on ${planCfg.name}). Upgrade your plan to add more workers.`;
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'WORKER_LIMIT_REACHED',
+          workerLimit: planCfg.workerLimit,
+          currentWorkers: usedWorkers,
+          planName: planCfg.name,
+          message: limitMessage,
+        },
+        { status: 403 }
+      );
+    }
+
     if (phone === shop.phone) {
       return NextResponse.json({ ok: false, message: 'A worker must use a different phone from the shop owner.' }, { status: 409 });
     }

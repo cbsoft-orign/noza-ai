@@ -829,6 +829,12 @@ export default function Landing() {
                     plan.productLimit === null || plan.productLimit === undefined
                       ? t.landing.unlimitedProducts
                       : t.landing.productLimitCount(plan.productLimit);
+                  const workerLimitText =
+                    plan.workerLimit === null || plan.workerLimit === undefined
+                      ? t.landing.unlimitedWorkers
+                      : Number(plan.workerLimit) === 0
+                      ? t.landing.noWorkersIncluded
+                      : t.landing.workerLimitCount(plan.workerLimit);
 
                   return (
                     <div
@@ -899,6 +905,26 @@ export default function Landing() {
                           >
                             {productLimitText}
                           </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                              dark
+                                ? 'bg-[#07090A] text-slate-300 border border-[#202829]'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {workerLimitText}
+                          </span>
+                          {plan.workerPerformanceEnabled && (
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                                dark
+                                  ? 'bg-[#07090A] text-[#08D9C0] border border-[#202829]'
+                                  : 'bg-teal-50 text-[#087E73] border border-teal-200/70'
+                              }`}
+                            >
+                              {t.landing.workerPerformanceIncluded}
+                            </span>
+                          )}
                         </div>
 
                         <ul className="mt-4 space-y-2 mb-6">

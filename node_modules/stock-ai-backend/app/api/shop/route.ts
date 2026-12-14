@@ -89,8 +89,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, message: 'Worker account is no longer active.' }, { status: 401 });
   }
 
+  const planCfg = isShopOwner(auth)
+    ? await getPlanByTier((shopWithProvince.plan as 'free' | 'daily' | 'monthly') || 'free')
+    : null;
+
   const safeShop = isShopOwner(auth)
-    ? shopWithProvince
+    ? {
+        ...shopWithProvince,
+        planCapabilities: planCfg
+          ? {
+              id: planCfg.id,
+              name: planCfg.name,
+              productLimit: planCfg.productLimit,
+              workerLimit: planCfg.workerLimit,
+              workerPerformanceEnabled: planCfg.workerPerformanceEnabled,
+            }
+          : null,
+      }
     : { id: shopWithProvince.id, name: shopWithProvince.name, village: shopWithProvince.village };
   return NextResponse.json({
     ok: true,

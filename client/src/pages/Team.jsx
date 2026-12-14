@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Users, UserPlus, Phone, Mail, X, CheckCircle2, Pencil, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Users, UserPlus, Phone, Mail, X, CheckCircle2, Pencil, Trash2, Lock, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { getTranslations } from '../data/translations';
 import { apiUrl } from '../api';
 
 export default function Team() {
+  const navigate = useNavigate();
   const { user, shop, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const [workers, setWorkers] = useState([]);
+  const [entitlements, setEntitlements] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [workerName, setWorkerName] = useState('');
   const [workerPhone, setWorkerPhone] = useState('');
@@ -30,7 +33,26 @@ export default function Team() {
     window.dispatchEvent(new CustomEvent('noza:tour-practice-ended'));
   };
 
+  const effectiveWorkerLimit =
+    entitlements?.workerLimit !== undefined
+      ? entitlements.workerLimit
+      : shop?.planCapabilities?.workerLimit !== undefined
+      ? shop.planCapabilities.workerLimit
+      : null;
+  const effectivePlanName = entitlements?.planName || shop?.planCapabilities?.name || shop.plan || 'Free';
+  const workerPerformanceEnabled =
+    entitlements?.workerPerformanceEnabled !== undefined
+      ? Boolean(entitlements.workerPerformanceEnabled)
+      : shop?.planCapabilities?.workerPerformanceEnabled !== undefined
+      ? Boolean(shop.planCapabilities.workerPerformanceEnabled)
+      : shop?.plan === 'monthly';
+  const atWorkerLimit = effectiveWorkerLimit !== null && workers.length >= effectiveWorkerLimit;
+
   const openAddWorker = () => {
+    if (atWorkerLimit) {
+      setErrorMessage(t.team.workerLimitReached(effectiveWorkerLimit, effectivePlanName));
+      return;
+    }
     setEditingWorker(null);
     setWorkerName('');
     setWorkerPhone('');
@@ -70,7 +92,10 @@ export default function Team() {
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.message || 'Could not load workers.');
-        if (active) setWorkers(data.workers);
+        if (active) {
+          setWorkers(data.workers ?? []);
+          if (data.entitlements) setEntitlements(data.entitlements);
+        }
       })
       .catch((error) => {
         if (active) setErrorMessage(error.message || 'Could not load workers.');
@@ -165,7 +190,8 @@ export default function Team() {
             type="button"
             data-tour="team-add-btn"
             onClick={openAddWorker}
-            className={`px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 shrink-0 ${
+            disabled={atWorkerLimit && !loadingWorkers}
+            className={`px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
               dark
                 ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
                 : 'bg-[#087E73] text-white hover:bg-[#076c63]'
@@ -176,6 +202,89 @@ export default function Team() {
           </button>
         )}
       </div>
+
+      {/* Plan Worker Quota & Performance Entitlement Card */}
+      {user.role === 'owner' && !loadingWorkers && (
+        <div
+          className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md ${
+                  dark ? 'bg-[#07090A] border border-[#242D2F] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73] border border-teal-200/70'
+                }`}
+              >
+                {effectivePlanName}
+              </span>
+              <span className={`text-xs sm:text-sm font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                {effectiveWorkerLimit === null
+                  ? t.team.workerQuotaUnlimited(workers.length)
+                  : effectiveWorkerLimit === 0
+                  ? t.team.workerQuotaDisabled
+                  : t.team.workerQuotaUsage(workers.length, effectiveWorkerLimit)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              {workerPerformanceEnabled ? (
+                <>
+                  <TrendingUp className={`w-3.5 h-3.5 shrink-0 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`} />
+                  <span className={dark ? 'text-slate-300' : 'text-slate-600'}>{t.team.workerPerfIncluded}</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                  <span className={dark ? 'text-slate-300' : 'text-slate-600'}>{t.team.workerPerfLocked}</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {workerPerformanceEnabled ? (
+              <button
+                type="button"
+                onClick={() => navigate('/reports')}
+                className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
+                  dark
+                    ? 'border-[#242D2F] bg-[#07090A] text-[#08D9C0] hover:border-[#08D9C0]'
+                    : 'border-slate-200 bg-slate-50 text-[#087E73] hover:border-[#087E73]'
+                }`}
+              >
+                {t.team.viewReportsBtn}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/billing')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                  dark
+                    ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
+                    : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                }`}
+              >
+                {t.team.upgradePlanBtn}
+              </button>
+            )}
+            {atWorkerLimit && workerPerformanceEnabled && (
+              <button
+                type="button"
+                onClick={() => navigate('/billing')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                  dark
+                    ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
+                    : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                }`}
+              >
+                {t.team.upgradePlanBtn}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {successToast && (
         <div

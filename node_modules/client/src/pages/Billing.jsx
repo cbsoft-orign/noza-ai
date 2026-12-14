@@ -109,6 +109,13 @@ export default function Billing() {
   const dailyActive = dailyCfg ? dailyCfg.active !== false : true;
   const monthlyActive = monthlyCfg ? monthlyCfg.active !== false : true;
 
+  const formatWorkerLimit = (cfg, fallback) => {
+    const limit = cfg?.workerLimit !== undefined ? cfg.workerLimit : fallback;
+    if (limit === null) return t.landing.unlimitedWorkers;
+    if (limit === 0) return t.landing.noWorkersIncluded;
+    return t.landing.workerLimitCount(limit);
+  };
+
   const handlePayment = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -219,6 +226,16 @@ export default function Billing() {
                 <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
               ))}
             </ul>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
+                {formatWorkerLimit(freeCfg, 1)}
+              </span>
+              {freeCfg?.workerPerformanceEnabled && (
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73]'}`}>
+                  {t.landing.workerPerformanceIncluded}
+                </span>
+              )}
+            </div>
           </div>
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-[#202829]">
             <span className="text-xs font-bold text-[#08D9C0] block text-center">
@@ -269,6 +286,16 @@ export default function Billing() {
                 <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
               ))}
             </ul>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
+                {formatWorkerLimit(dailyCfg, 3)}
+              </span>
+              {dailyCfg?.workerPerformanceEnabled && (
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73]'}`}>
+                  {t.landing.workerPerformanceIncluded}
+                </span>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -331,6 +358,16 @@ export default function Billing() {
                 <li key={feat} className="flex items-center gap-2"><Check className="w-4 h-4 text-[#08D9C0] shrink-0" /> {feat}</li>
               ))}
             </ul>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
+                {formatWorkerLimit(monthlyCfg, null)}
+              </span>
+              {(monthlyCfg ? monthlyCfg.workerPerformanceEnabled : true) && (
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${dark ? 'bg-[#07090A] border border-[#202829] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73]'}`}>
+                  {t.landing.workerPerformanceIncluded}
+                </span>
+              )}
+            </div>
           </div>
           <button
             type="button"
