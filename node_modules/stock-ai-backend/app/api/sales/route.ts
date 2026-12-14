@@ -36,8 +36,12 @@ export async function POST(request: NextRequest) {
     if (shopId !== auth.shopId) return NextResponse.json({ ok: false, message: 'Forbidden' }, { status: 403 });
     const productId = String(body.product_id ?? '');
     const quantity = Number(body.quantity);
+    const paymentMethod = String(body.payment_method ?? 'cash');
     if (!shopId || !productId || !Number.isFinite(quantity) || quantity <= 0) {
       return NextResponse.json({ ok: false, message: 'Invalid sale' }, { status: 400 });
+    }
+    if (!['cash', 'mtn_momo', 'airtel_money'].includes(paymentMethod)) {
+      return NextResponse.json({ ok: false, message: 'Choose a supported payment method.' }, { status: 400 });
     }
 
     if (!supabase) return NextResponse.json({ ok: false, message: 'Database not configured' }, { status: 503 });
@@ -71,9 +75,10 @@ export async function POST(request: NextRequest) {
       p_quantity: quantity,
       p_sold_by: attributionResult.attribution.soldBy,
       p_sold_by_user_id: attributionResult.attribution.soldByUserId,
+      p_payment_method: paymentMethod,
     });
     if (saleError) {
-      console.error('Cash sale could not be recorded', saleError);
+      console.error('Sale could not be recorded', saleError);
       return NextResponse.json({ ok: false, message: 'Could not record this sale.' }, { status: 500 });
     }
     if (!saleId) return NextResponse.json({ ok: false, message: 'Stock changed or is reserved for a pending mobile-money order.' }, { status: 409 });

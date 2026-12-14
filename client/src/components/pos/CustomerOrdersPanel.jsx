@@ -9,6 +9,7 @@ export default function CustomerOrdersPanel() {
   const dark = theme === 'dark';
   const isKinyarwanda = lang === 'rw';
   const [orders, setOrders] = useState([]);
+  const [paymentSelections, setPaymentSelections] = useState({});
   const [loading, setLoading] = useState(true);
   const [busyOrderId, setBusyOrderId] = useState('');
   const [error, setError] = useState('');
@@ -19,11 +20,10 @@ export default function CustomerOrdersPanel() {
         refresh: 'Ongera urebe',
         empty: 'Nta busabe bushya buhari.',
         confirm: 'Emeza igurisha',
-        approve: 'Emeza stock',
-        approving: 'Emeza stock kugira ngo wishyure',
         awaitingPayment: 'Gutegereza ko umukiriya yishyura',
         paymentPending: 'Ubusabe bwo kwishyura bwoherejwe',
         paymentReceived: 'Ubwishyu bwemejwe na PawaPay',
+        paymentNotRecorded: 'Ntibirandikwa',
         cash: 'Amafaranga',
         momo: 'MTN MoMo',
         airtel: 'Airtel Money',
@@ -43,11 +43,10 @@ export default function CustomerOrdersPanel() {
         refresh: 'Refresh',
         empty: 'No pending customer requests.',
         confirm: 'Confirm sale',
-        approve: 'Approve stock',
-        approving: 'Approve stock to enable payment',
         awaitingPayment: 'Waiting for customer payment',
         paymentPending: 'Payment request sent',
         paymentReceived: 'PawaPay payment verified',
+        paymentNotRecorded: 'Not recorded yet',
         cash: 'Cash',
         momo: 'MTN MoMo',
         airtel: 'Airtel Money',
@@ -61,7 +60,7 @@ export default function CustomerOrdersPanel() {
         confirmError: 'Could not confirm this sale.',
         rejectError: 'Could not reject this request.',
       };
-  const panelClass = `rounded-2xl border shadow-sm ${
+  const panelClass = `rounded-xl border ${
     dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
   }`;
 
@@ -92,7 +91,7 @@ export default function CustomerOrdersPanel() {
     };
   }, [loadOrders, t.failed]);
 
-  const handleAction = async (orderId, action) => {
+  const handleAction = async (orderId, action, paymentMethod) => {
     setBusyOrderId(orderId);
     setError('');
     let actionSucceeded = false;
@@ -101,7 +100,7 @@ export default function CustomerOrdersPanel() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ order_id: orderId, action }),
+        body: JSON.stringify({ order_id: orderId, action, payment_method: paymentMethod }),
       });
       const data = await response.json();
       if (!response.ok || !data.ok) {
@@ -141,9 +140,9 @@ export default function CustomerOrdersPanel() {
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#087E73]/15 text-[#08D9C0]">
             <Clock3 className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h3 className={`font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>{t.title}</h3>
-            <p className="mt-0.5 text-xs text-slate-500">{t.subtitle}</p>
+            <p className={`mt-0.5 text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.subtitle}</p>
           </div>
         </div>
         <button
@@ -156,55 +155,79 @@ export default function CustomerOrdersPanel() {
       </div>
 
       <div className="space-y-3 p-4 sm:p-6">
-        {error && <p role="alert" className="rounded-xl bg-rose-500/10 p-3 text-sm font-medium text-rose-500">{error}</p>}
+        {error && <p role="alert" className={`rounded-lg bg-rose-500/10 p-3 text-sm font-medium ${dark ? 'text-rose-300' : 'text-rose-600'}`}>{error}</p>}
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500">
+          <div className={`flex items-center justify-center gap-2 py-6 text-sm ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
             <LoaderCircle className="h-4 w-4 animate-spin" /> {isKinyarwanda ? 'Birimo gufunguka...' : 'Loading requests...'}
           </div>
         ) : orders.length === 0 ? (
-          <p className="py-5 text-center text-sm text-slate-500">{t.empty}</p>
+          <p className={`py-5 text-center text-sm ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.empty}</p>
         ) : orders.map((order) => {
           const items = Array.isArray(order.items) ? order.items : [];
-          const isMobile = order.payment_method !== 'cash';
-          const needsApproval = isMobile && order.status === 'pending';
-          const canConfirm = (!isMobile && order.status === 'pending') || order.status === 'payment_received';
+          const canChoosePayment = ['pending', 'awaiting_payment', 'payment_pending'].includes(order.status);
+          const canConfirm = canChoosePayment || order.status === 'payment_received';
           const canReject = ['pending', 'awaiting_payment'].includes(order.status) &&
             !['pending', 'paid'].includes(order.payment_status);
-          const paymentLabel = order.payment_method === 'mtn_momo'
+          const recordedMethod = canChoosePayment ? paymentSelections[order.id] : order.payment_method;
+          const paymentLabel = !recordedMethod
+            ? t.paymentNotRecorded
+            : recordedMethod === 'mtn_momo'
             ? t.momo
-            : order.payment_method === 'airtel_money'
+            : recordedMethod === 'airtel_money'
               ? t.airtel
               : t.cash;
           return (
-            <article key={order.id} className={`rounded-xl border p-4 ${dark ? 'border-[#202829] bg-[#07090A]' : 'border-slate-200 bg-slate-50'}`}>
+            <article key={order.id} className={`rounded-lg border p-4 ${dark ? 'border-[#202829] bg-[#07090A]' : 'border-slate-200 bg-slate-50'}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className={`font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
+                <div className="min-w-0">
+                  <p className={`break-words font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
                     {order.customer_name || t.unnamed}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className={`mt-1 text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {new Date(order.created_at).toLocaleString()}
                   </p>
                 </div>
-                <p className="text-right text-xs text-slate-500">
+                <p className={`text-right text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                   {t.total}<br /><strong className={dark ? 'text-white' : 'text-slate-900'}>RWF {Number(order.total_amount).toLocaleString()}</strong>
                 </p>
               </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                   <span className={`rounded-full px-2.5 py-1 font-bold ${dark ? 'bg-[#087E73]/20 text-[#08D9C0]' : 'bg-emerald-50 text-emerald-700'}`}>{paymentLabel}</span>
-                  {order.status === 'awaiting_payment' && <span className="text-amber-600">{t.awaitingPayment}</span>}
-                  {order.status === 'payment_pending' && <span className="text-amber-600">{t.paymentPending}</span>}
-                  {order.status === 'payment_received' && <span className="font-bold text-emerald-600">{t.paymentReceived}</span>}
+                  {order.status === 'awaiting_payment' && <span className={dark ? 'text-amber-300' : 'text-amber-700'}>{t.awaitingPayment}</span>}
+                  {order.status === 'payment_pending' && <span className={dark ? 'text-amber-300' : 'text-amber-700'}>{t.paymentPending}</span>}
+                  {order.status === 'payment_received' && <span className={`font-bold ${dark ? 'text-emerald-300' : 'text-emerald-700'}`}>{t.paymentReceived}</span>}
                 </div>
               <ul className="mt-3 space-y-1.5 text-sm">
                 {items.map((item) => (
-                  <li key={item.product_id} className="flex justify-between gap-3">
-                    <span className="truncate">{item.name} · {formatUnitAmount(Number(item.quantity), item.unit)}</span>
-                    <span className="shrink-0 text-slate-500">RWF {Number(item.line_total).toLocaleString()}</span>
+                  <li key={item.product_id} className="flex min-w-0 justify-between gap-3">
+                    <span className="min-w-0 flex-1 truncate">{item.name} · {formatUnitAmount(Number(item.quantity), item.unit)}</span>
+                    <span className={`shrink-0 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>RWF {Number(item.line_total).toLocaleString()}</span>
                   </li>
                 ))}
               </ul>
-              {order.note && <p className="mt-3 rounded-lg bg-black/5 p-2.5 text-xs text-slate-500">{order.note}</p>}
+              {order.note && <p className={`mt-3 break-words rounded-lg bg-black/5 p-2.5 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{order.note}</p>}
+              {canChoosePayment && (
+                <label className="mt-4 block">
+                  <span className={`mb-1.5 block text-xs font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
+                    {isKinyarwanda ? 'Uburyo umukiriya yakoresheje yishyura' : 'Payment received by'}
+                  </span>
+                  <select
+                    value={paymentSelections[order.id] || ''}
+                    onChange={(event) => setPaymentSelections((current) => ({
+                      ...current,
+                      [order.id]: event.target.value,
+                    }))}
+                    className={`w-full rounded-lg border px-3 py-2 text-sm ${
+                      dark ? 'border-[#202829] bg-[#101516] text-white' : 'border-slate-200 bg-white text-slate-900'
+                    }`}
+                  >
+                    <option value="">{isKinyarwanda ? 'Hitamo uburyo bwo kwishyura' : 'Select payment method'}</option>
+                    <option value="cash">{t.cash}</option>
+                    <option value="mtn_momo">{t.momo}</option>
+                    <option value="airtel_money">{t.airtel}</option>
+                  </select>
+                </label>
+              )}
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 {canReject && (
                 <button
@@ -216,22 +239,15 @@ export default function CustomerOrdersPanel() {
                   <X className="h-3.5 w-3.5" /> {t.reject}
                 </button>
                 )}
-                {needsApproval && (
-                  <button
-                    type="button"
-                    onClick={() => handleAction(order.id, 'approve')}
-                    disabled={busyOrderId === order.id}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#08D9C0] px-3.5 py-2 text-xs font-extrabold text-black hover:opacity-90 disabled:opacity-50"
-                  >
-                    {busyOrderId === order.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                    {t.approve}
-                  </button>
-                )}
                 {canConfirm && (
                 <button
                   type="button"
-                  onClick={() => handleAction(order.id, 'confirm')}
-                  disabled={busyOrderId === order.id}
+                  onClick={() => handleAction(
+                    order.id,
+                    'confirm',
+                    canChoosePayment ? paymentSelections[order.id] : order.payment_method,
+                  )}
+                  disabled={busyOrderId === order.id || (canChoosePayment && !paymentSelections[order.id])}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#08D9C0] px-3.5 py-2 text-xs font-extrabold text-black hover:opacity-90 disabled:opacity-50"
                 >
                   {busyOrderId === order.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

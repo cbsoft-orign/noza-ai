@@ -61,6 +61,11 @@ export default function SignUp() {
         setError(data.message || t.auth.couldNotCreateShop);
         return;
       }
+      try {
+        window.localStorage.setItem(`noza_tour_pending_${data.shop.id}`, '1');
+      } catch {
+        // Ignore storage failures
+      }
       acceptAuthentication(data.shop, data.user);
       navigate('/dashboard');
     } catch {
@@ -72,7 +77,7 @@ export default function SignUp() {
 
   return (
     <div className={`min-h-screen flex items-center justify-center p-4 sm:p-6 selection:bg-teal-200 selection:text-teal-950 ${dark ? 'bg-[#07090a] text-white' : 'bg-slate-50 text-slate-900'} animate-fadeIn`}>
-      <div className={`w-full max-w-lg border rounded-2xl sm:rounded-3xl p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-xl'}`}>
+      <div className={`w-full max-w-lg border rounded-2xl p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-sm'}`}>
         <div className="flex items-center justify-between gap-3 mb-5">
           <button
             type="button"
@@ -97,7 +102,7 @@ export default function SignUp() {
 
         <div className="mb-6">
           <h1 className={`font-extrabold text-xl sm:text-2xl ${dark ? 'text-white' : 'text-slate-900'}`}>{t.auth.signUpTitle}</h1>
-          <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.signUpSubtitle}</p>
+          <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.auth.signUpSubtitle}</p>
         </div>
 
         <form onSubmit={handleSignUp} className="space-y-4">
@@ -105,7 +110,7 @@ export default function SignUp() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.shopNameLabel}</label>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>{t.auth.shopNameLabel}</label>
               <div className="relative">
                 <Store className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                 <input
@@ -114,7 +119,7 @@ export default function SignUp() {
                   onChange={(e) => setShopName(e.target.value)}
                   placeholder={t.auth.shopNamePlaceholder}
                   className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                    dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
@@ -122,7 +127,7 @@ export default function SignUp() {
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.ownerNameLabel}</label>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>{t.auth.ownerNameLabel}</label>
               <div className="relative">
                 <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                 <input
@@ -131,7 +136,7 @@ export default function SignUp() {
                   onChange={(e) => setOwnerName(e.target.value)}
                   placeholder={t.auth.ownerNamePlaceholder}
                   className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                    dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
@@ -141,7 +146,7 @@ export default function SignUp() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.whatsappPhoneLabel}</label>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>{t.auth.whatsappPhoneLabel}</label>
               <div className="relative">
                 <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                 <input
@@ -151,7 +156,7 @@ export default function SignUp() {
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder={t.auth.whatsappPhonePlaceholder}
                   className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                    dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
@@ -159,7 +164,7 @@ export default function SignUp() {
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+              <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
                 {t.auth.emailLabel}
               </label>
               <div className="relative">
@@ -172,18 +177,18 @@ export default function SignUp() {
                   autoComplete="email"
                   maxLength={254}
                   className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                    dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
               </div>
-              <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.emailHint}</p>
+              <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.auth.emailHint}</p>
             </div>
 
           </div>
 
           <div>
-            <p className={`mb-2 text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            <p className={`mb-2 text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
               {t.auth.shopLocationLabel}
             </p>
             <RwandaLocationPicker
@@ -212,7 +217,7 @@ export default function SignUp() {
           </div>
 
           <div>
-            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
               {t.auth.passwordLabel}
             </label>
             <div className="relative">
@@ -226,17 +231,17 @@ export default function SignUp() {
                 minLength={8}
                 maxLength={128}
                 className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                  dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                  dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                 }`}
                 required
               />
             </div>
-            <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.passwordHint}</p>
+            <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.auth.passwordHint}</p>
           </div>
 
           <div className={`p-4 rounded-xl border flex items-start gap-3 ${dark ? 'bg-[#0c1112] border-[#202829]' : 'bg-teal-50/60 border-teal-100'}`}>
             <CheckCircle2 className={`w-5 h-5 shrink-0 mt-0.5 ${dark ? 'text-[#08d9c0]' : 'text-[#087e73]'}`} />
-            <p className={`text-xs ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            <p className={`text-xs ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
               {t.auth.freePlanNote}
             </p>
           </div>
@@ -244,10 +249,12 @@ export default function SignUp() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-extrabold text-sm sm:text-base hover:opacity-95 transition-all flex items-center justify-center gap-2 mt-2 active:scale-95 shadow-lg shadow-[#08D9C0]/20 disabled:opacity-50"
+            className={`w-full py-3.5 rounded-xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 mt-2 disabled:opacity-50 ${
+              dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             {loading ? (
-              <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : (
               <>
                 <span>{t.auth.createShopSubmit}</span>
@@ -258,7 +265,7 @@ export default function SignUp() {
         </form>
 
         <div className="mt-6 text-center">
-          <p className={`text-xs sm:text-sm ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+          <p className={`text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
             {t.auth.alreadyHaveShop}{' '}
             <button onClick={() => navigate('/signin')} className={`font-bold hover:underline ${dark ? 'text-[#08d9c0]' : 'text-[#087e73]'}`}>
               {t.auth.signInLink}

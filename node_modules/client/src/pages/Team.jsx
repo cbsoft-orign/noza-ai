@@ -27,6 +27,7 @@ export default function Team() {
     setEditingWorker(null);
     setWorkerPassword('');
     setErrorMessage('');
+    window.dispatchEvent(new CustomEvent('noza:tour-practice-ended'));
   };
 
   const openAddWorker = () => {
@@ -38,6 +39,20 @@ export default function Team() {
     setErrorMessage('');
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    const onTourOpenAddWorker = () => {
+      setEditingWorker(null);
+      setWorkerName('');
+      setWorkerPhone('');
+      setWorkerEmail('');
+      setWorkerPassword('');
+      setErrorMessage('');
+      setIsModalOpen(true);
+    };
+    window.addEventListener('noza:tour-open-add-worker', onTourOpenAddWorker);
+    return () => window.removeEventListener('noza:tour-open-add-worker', onTourOpenAddWorker);
+  }, []);
 
   const openEditWorker = (worker) => {
     setEditingWorker(worker);
@@ -96,6 +111,7 @@ export default function Team() {
       setWorkerEmail('');
       setWorkerPassword('');
       setIsModalOpen(false);
+      window.dispatchEvent(new CustomEvent('noza:tour-practice-ended'));
       setSuccessToast(editingWorker
         ? t.team.workerUpdated(data.worker.name)
         : t.team.workerAdded(data.worker.name));
@@ -147,8 +163,13 @@ export default function Team() {
         {user.role === 'owner' && (
           <button
             type="button"
+            data-tour="team-add-btn"
             onClick={openAddWorker}
-            className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 flex items-center justify-center gap-2 active:scale-95 shrink-0"
+            className={`px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 shrink-0 ${
+              dark
+                ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
+                : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             <UserPlus className="w-4 h-4 stroke-[2.5]" />
             <span>{t.team.addWorker}</span>
@@ -159,7 +180,9 @@ export default function Team() {
       {successToast && (
         <div
           role="status"
-          className="p-4 rounded-2xl bg-[#087E73]/20 border border-[#08D9C0] text-[#08D9C0] font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn shadow-lg shadow-[#08D9C0]/10"
+          className={`p-4 rounded-xl border font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn ${
+            dark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
         >
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{successToast}</span>
@@ -173,7 +196,7 @@ export default function Team() {
 
       {/* Authorized Personnel List */}
       <div
-        className={`border rounded-2xl sm:rounded-3xl overflow-hidden shadow-sm transition-colors ${
+        className={`border rounded-2xl overflow-hidden transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
       >
@@ -393,13 +416,13 @@ export default function Team() {
                   }`}
                   required
                 />
-                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>
+                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                   Format: 25078... or 078... (WhatsApp enabled)
                 </p>
               </div>
 
               <div>
-                <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+                <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {t.team.workerPasswordLabel}
                 </label>
                 <input
@@ -410,11 +433,11 @@ export default function Team() {
                   minLength={editingWorker && !workerPassword ? undefined : 8}
                   maxLength={128}
                   className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    dark ? 'bg-[#07090A] border-[#242D2F] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                   required={!editingWorker}
                 />
-                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-500' : 'text-slate-400'}`}>
+                <p className={`text-[11px] mt-1 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {editingWorker ? t.team.workerPasswordOptional : t.team.workerPasswordHint}
                 </p>
               </div>
@@ -424,7 +447,7 @@ export default function Team() {
                   type="button"
                   onClick={closeWorkerModal}
                   className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition ${
-                    dark ? 'bg-[#07090A] text-[#B4BABB] hover:text-white' : 'bg-slate-100 text-slate-700 hover:text-slate-900'
+                    dark ? 'bg-[#07090A] text-slate-200 hover:text-white' : 'bg-slate-100 text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   {t.common.cancel}
@@ -432,7 +455,9 @@ export default function Team() {
                 <button
                   type="submit"
                   disabled={savingWorker}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform disabled:opacity-50 disabled:pointer-events-none"
+                  className={`px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                    dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                  }`}
                 >
                   {savingWorker
                     ? (lang === 'rw' ? 'Birabikwa...' : 'Saving...')

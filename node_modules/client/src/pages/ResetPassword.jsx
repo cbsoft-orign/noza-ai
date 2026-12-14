@@ -49,15 +49,15 @@ export default function ResetPassword() {
 
   return (
     <main className={`min-h-screen flex items-center justify-center p-4 ${dark ? 'bg-[#07090a] text-white' : 'bg-slate-50 text-slate-900'}`}>
-      <section className={`w-full max-w-md rounded-3xl border p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-xl'}`}>
+      <section className={`w-full max-w-md rounded-2xl border p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-sm'}`}>
         <h1 className="text-2xl font-extrabold">{t.auth.resetPasswordTitle}</h1>
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {error && <p role="alert" className="text-sm font-semibold text-red-500">{error}</p>}
-          {message && <p role="status" className="text-sm font-semibold text-emerald-600">{message}</p>}
+          {message && <p role="status" className="text-sm font-semibold text-emerald-500">{message}</p>}
           {!message && (
             <>
               <label className="block">
-                <span className={`mb-1.5 block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                <span className={`mb-1.5 block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
                   {t.auth.newPasswordLabel}
                 </span>
                 <span className="relative block">
@@ -70,14 +70,14 @@ export default function ResetPassword() {
                     minLength={8}
                     maxLength={128}
                     className={`w-full rounded-xl border py-3 pl-10 pr-4 text-sm focus:border-[#08D9C0] focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 ${
-                      dark ? 'bg-[#07090a] border-[#202829] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                      dark ? 'bg-[#07090a] border-[#242D2F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                     required
                   />
                 </span>
               </label>
               <label className="block">
-                <span className={`mb-1.5 block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+                <span className={`mb-1.5 block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
                   {t.auth.confirmPasswordLabel}
                 </span>
                 <input
@@ -88,7 +88,7 @@ export default function ResetPassword() {
                   minLength={8}
                   maxLength={128}
                   className={`w-full rounded-xl border px-4 py-3 text-sm focus:border-[#08D9C0] focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 ${
-                    dark ? 'bg-[#07090a] border-[#202829] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    dark ? 'bg-[#07090a] border-[#242D2F] text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                   required
                 />
@@ -96,7 +96,9 @@ export default function ResetPassword() {
               <button
                 type="submit"
                 disabled={loading || !token}
-                className="w-full rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] py-3 font-extrabold text-black disabled:opacity-50"
+                className={`w-full rounded-xl py-3 font-bold transition-colors disabled:opacity-50 ${
+                  dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                }`}
               >
                 {loading ? t.auth.savingPassword : t.auth.saveNewPassword}
               </button>

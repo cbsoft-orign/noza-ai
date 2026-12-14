@@ -2,13 +2,15 @@ import { createHash, randomBytes } from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isDiscreteProductUnit } from '@/lib/product-units';
 import { supabase } from '@/lib/supabase';
-import { normalizePhone } from '@/lib/store';
 import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
 import { resolveSaleAttribution } from '@/lib/sale-attribution';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_ORDER_LINES = 20;
 const MAX_QUANTITY = 100000;
+const ORDER_PAGE_SIZE = 50;
+const ORDER_STATUSES = ['pending', 'awaiting_payment', 'payment_pending', 'payment_received', 'confirmed', 'rejected'];
+const ORDER_FIELDS = 'id, customer_name, note, items, total_amount, created_at, payment_method, payment_status, status, mobile_provider';
 
 async function validateStaffSession(request: NextRequest) {
   const session = readShopSession(request);
@@ -40,9 +42,54 @@ async function validateStaffSession(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const auth = await validateStaffSession(request);
   if ('error' in auth) return auth.error;
+  const url = new URL(request.url);
+  if (url.searchParams.get('view') === 'history') {
+    const page = Number(url.searchParams.get('page') ?? '1');
+    const status = url.searchParams.get('status') ?? 'all';
+    const from = url.searchParams.get('from') ?? '';
+    const to = url.searchParams.get('to') ?? '';
+    if (!Number.isSafeInteger(page) || page < 1 || (page - 1) * ORDER_PAGE_SIZE > 1000000) {
+      return NextResponse.json({ ok: false, message: 'Invalid order-history page.' }, { status: 400 });
+    }
+    if (status !== 'all' && !ORDER_STATUSES.includes(status)) {
+      return NextResponse.json({ ok: false, message: 'Invalid order status filter.' }, { status: 400 });
+    }
+    if (
+      (from && (Number.isNaN(Date.parse(from)) || new Date(from).toISOString() !== from)) ||
+      (to && (Number.isNaN(Date.parse(to)) || new Date(to).toISOString() !== to)) ||
+      (from && to && Date.parse(from) >= Date.parse(to))
+    ) {
+      return NextResponse.json({ ok: false, message: 'Invalid order date range.' }, { status: 400 });
+    }
+
+    let query = supabase!
+      .from('customer_orders')
+      .select(ORDER_FIELDS, { count: 'exact' })
+      .eq('shop_id', auth.session.shopId);
+    if (status !== 'all') query = query.eq('status', status);
+    if (from) query = query.gte('created_at', from);
+    if (to) query = query.lt('created_at', to);
+    const start = (page - 1) * ORDER_PAGE_SIZE;
+    const { data, error, count } = await query
+      .order('created_at', { ascending: false })
+      .range(start, start + ORDER_PAGE_SIZE - 1);
+    if (error) {
+      console.error('Customer order history failed', error);
+      return NextResponse.json({ ok: false, message: 'Could not load saved orders.' }, { status: 500 });
+    }
+    const items = data ?? [];
+    return NextResponse.json({
+      ok: true,
+      items,
+      total: count ?? 0,
+      page,
+      has_more: start + items.length < (count ?? 0),
+    });
+  }
+
   const { data, error } = await supabase!
     .from('customer_orders')
-    .select('id, customer_name, note, items, total_amount, created_at, payment_method, payment_status, status, mobile_provider')
+    .select(ORDER_FIELDS)
     .eq('shop_id', auth.session.shopId)
     .in('status', ['pending', 'awaiting_payment', 'payment_pending', 'payment_received'])
     .order('created_at', { ascending: true })
@@ -73,24 +120,11 @@ export async function POST(request: NextRequest) {
   const shopId = String(body.shop_id ?? '');
   const customerName = String(body.customer_name ?? '').trim();
   const note = String(body.note ?? '').trim();
-  const paymentMethod = String(body.payment_method ?? 'cash');
-  const mobileProvider = String(body.mobile_provider ?? '');
-  const payerPhone = normalizePhone(String(body.payer_phone ?? ''));
   if (!UUID_PATTERN.test(shopId)) {
     return NextResponse.json({ ok: false, message: 'Shop not found.' }, { status: 404 });
   }
   if (customerName.length > 80 || note.length > 240) {
     return NextResponse.json({ ok: false, message: 'Name or note is too long.' }, { status: 400 });
-  }
-  if (!['cash', 'mtn_momo', 'airtel_money'].includes(paymentMethod)) {
-    return NextResponse.json({ ok: false, message: 'Choose a supported payment method.' }, { status: 400 });
-  }
-  if (paymentMethod !== 'cash' && (
-    (paymentMethod === 'mtn_momo' && mobileProvider !== 'MTN_MOMO_RWA') ||
-    (paymentMethod === 'airtel_money' && mobileProvider !== 'AIRTEL_RWA') ||
-    !/^2507\d{8}$/.test(payerPhone)
-  )) {
-    return NextResponse.json({ ok: false, message: 'Enter a valid phone number and mobile-money provider.' }, { status: 400 });
   }
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > MAX_ORDER_LINES) {
     return NextResponse.json({ ok: false, message: 'Choose between 1 and 20 products.' }, { status: 400 });
@@ -169,9 +203,9 @@ export async function POST(request: NextRequest) {
     items: orderItems,
     total_amount: totalAmount,
     access_token_hash: createHash('sha256').update(accessToken).digest('hex'),
-    payment_method: paymentMethod,
-    mobile_provider: paymentMethod === 'cash' ? null : mobileProvider,
-    payer_phone: paymentMethod === 'cash' ? null : payerPhone,
+    payment_method: 'cash',
+    mobile_provider: null,
+    payer_phone: null,
   });
   if (error) {
     console.error('Customer order creation failed', error);
@@ -206,6 +240,10 @@ export async function PATCH(request: NextRequest) {
   const action = String(body.action ?? '');
   if (!UUID_PATTERN.test(orderId) || !['approve', 'confirm', 'reject'].includes(action)) {
     return NextResponse.json({ ok: false, message: 'Invalid order action.' }, { status: 400 });
+  }
+  const paymentMethod = String(body.payment_method ?? '');
+  if (action === 'confirm' && !['cash', 'mtn_momo', 'airtel_money'].includes(paymentMethod)) {
+    return NextResponse.json({ ok: false, message: 'Choose a supported payment method.' }, { status: 400 });
   }
 
   if (action === 'reject') {
@@ -262,6 +300,7 @@ export async function PATCH(request: NextRequest) {
     p_reviewed_by: auth.session.phone,
     p_sold_by: attributionResult.attribution.soldBy,
     p_sold_by_user_id: attributionResult.attribution.soldByUserId,
+    p_payment_method: paymentMethod,
   });
   if (error) {
     console.error('Customer order confirmation failed', error);
@@ -272,9 +311,6 @@ export async function PATCH(request: NextRequest) {
   }
   if (result === 'NOT_PENDING') {
     return NextResponse.json({ ok: false, message: 'This order is no longer pending.' }, { status: 409 });
-  }
-  if (result === 'PAYMENT_REQUIRED') {
-    return NextResponse.json({ ok: false, message: 'PawaPay must confirm payment before this sale can be completed.' }, { status: 409 });
   }
   if (result === 'INVALID_WORKER') {
     return NextResponse.json({ ok: false, message: 'Staff access is no longer active.' }, { status: 401 });

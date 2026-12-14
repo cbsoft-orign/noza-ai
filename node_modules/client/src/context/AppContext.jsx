@@ -38,6 +38,10 @@ export function AppProvider({ children }) {
   const [backendStatus, setBackendStatus] = useState('checking');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
+  const [shopDataLoadedForId, setShopDataLoadedForId] = useState('');
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourPracticeActive, setTourPracticeActive] = useState(false);
   const authRequestVersion = useRef(0);
   const shopDataRefreshRef = useRef(null);
 
@@ -58,6 +62,7 @@ export function AppProvider({ children }) {
   }, [lang]);
 
   useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
     document.documentElement.style.colorScheme = theme;
   }, [theme]);
 
@@ -66,6 +71,7 @@ export function AppProvider({ children }) {
     shopDataRefreshRef.current = null;
     setShop(nextShop);
     setUser(nextUser);
+    setShopDataLoadedForId('');
     setIsAuthenticated(true);
     setAuthLoading(false);
   };
@@ -73,6 +79,9 @@ export function AppProvider({ children }) {
   const logout = async () => {
     authRequestVersion.current += 1;
     shopDataRefreshRef.current = null;
+    setTourActive(false);
+    setTourPracticeActive(false);
+    setShopDataLoadedForId('');
     try {
       await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
     } finally {
@@ -88,9 +97,13 @@ export function AppProvider({ children }) {
     if (!shop.id || !isAuthenticated) return;
     if (shopDataRefreshRef.current) return shopDataRefreshRef.current;
 
+    const targetShopId = String(shop.id);
     const requestVersion = authRequestVersion.current;
     const request = (async () => {
-      const res = await fetch(apiUrl(`/api/shop?shop_id=${encodeURIComponent(shop.id)}`), { credentials: 'include' });
+      const res = await fetch(apiUrl(`/api/shop?shop_id=${encodeURIComponent(shop.id)}`), {
+        credentials: 'include',
+        cache: 'no-store',
+      });
       const data = await res.json();
       if (requestVersion !== authRequestVersion.current) return;
       if (!res.ok || !data.ok) {
@@ -101,12 +114,14 @@ export function AppProvider({ children }) {
           setUser({ id: '', name: '', role: 'owner', phone: '' });
           setProducts([]);
           setSales([]);
+          setShopDataLoadedForId('');
         }
         throw new Error(data.message || 'Could not refresh shop data.');
       }
       setShop(data.shop);
       setProducts(data.products);
       setSales(data.sales);
+      setShopDataLoadedForId(targetShopId);
     })();
 
     shopDataRefreshRef.current = request;
@@ -173,10 +188,15 @@ export function AppProvider({ children }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const addProduct = async (newProd) => {
+  const addProduct = async (newProd, options = {}) => {
+    const { silent = false, onError } = options;
     const t = getTranslations(lang);
+    const notifyError = (message) => {
+      if (typeof onError === 'function') onError(message);
+      if (!silent) alert(message);
+    };
     if (products.length >= 10 && shop.plan === 'free') {
-      alert(t.context.freeLimitAlert);
+      notifyError(t.context.freeLimitAlert);
       return false;
     }
     try {
@@ -188,7 +208,7 @@ export function AppProvider({ children }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        alert(data.message || t.context.addProductFailed);
+        notifyError(data.message || t.context.addProductFailed);
         return false;
       }
       setProducts((prev) => [data.item, ...prev]);
@@ -200,13 +220,18 @@ export function AppProvider({ children }) {
       }, ...prev]);
       return true;
     } catch {
-      alert(t.context.addProductUnavailable);
+      notifyError(t.context.addProductUnavailable);
       return false;
     }
   };
 
-  const addStock = async (productId, quantity) => {
+  const addStock = async (productId, quantity, options = {}) => {
+    const { silent = false, onError } = options;
     const t = getTranslations(lang);
+    const notifyError = (message) => {
+      if (typeof onError === 'function') onError(message);
+      if (!silent) alert(message);
+    };
     try {
       const res = await fetch(apiUrl('/api/products'), {
         method: 'PATCH',
@@ -216,7 +241,7 @@ export function AppProvider({ children }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        alert(data.message || t.context.addStockFailed);
+        notifyError(data.message || t.context.addStockFailed);
         return false;
       }
       setProducts((prev) => prev.map((product) => (
@@ -233,12 +258,12 @@ export function AppProvider({ children }) {
       ]);
       return true;
     } catch {
-      alert(t.context.addStockUnavailable);
+      notifyError(t.context.addStockUnavailable);
       return false;
     }
   };
 
-  const recordSale = async (productId, qty, soldBy = user.role, soldByUserId) => {
+  const recordSale = async (productId, qty, soldBy = user.role, soldByUserId, paymentMethod = 'cash') => {
     const t = getTranslations(lang);
     const product = products.find((p) => String(p.id) === String(productId));
     if (!product) return false;
@@ -253,6 +278,7 @@ export function AppProvider({ children }) {
           quantity: qty,
           sold_by: soldBy,
           sold_by_user_id: soldByUserId,
+          payment_method: paymentMethod,
         }),
       });
       const data = await res.json();
@@ -287,6 +313,62 @@ export function AppProvider({ children }) {
     setShop((prev) => ({ ...prev, plan: newPlan, credits: newPlan === 'monthly' ? 200 : 25 }));
   };
 
+  const updateShopCredits = useCallback((creditsRemaining) => {
+    if (typeof creditsRemaining !== 'number' || !Number.isFinite(creditsRemaining)) return;
+    setShop((prev) => ({ ...prev, credits: Math.max(0, Math.round(creditsRemaining)) }));
+  }, []);
+
+  const startTour = useCallback((initialStep = 0) => {
+    setTourPracticeActive(false);
+    setTourStepIndex(Math.max(0, Number(initialStep) || 0));
+    setTourActive(true);
+  }, []);
+
+  const closeTour = useCallback((markSeen = true) => {
+    setTourActive(false);
+    setTourPracticeActive(false);
+    if (!shop.id) return;
+    try {
+      window.localStorage.removeItem(`noza_tour_pending_${shop.id}`);
+      if (markSeen) {
+        window.localStorage.setItem(`noza_tour_seen_${shop.id}_${user.role || 'owner'}`, '1');
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [shop.id, user.role]);
+
+  useEffect(() => {
+    if (!isAuthenticated || authLoading || !shop.id) return;
+    const currentShopId = String(shop.id);
+    if (shopDataLoadedForId !== currentShopId) return;
+
+    let pendingTour = false;
+    let alreadySeen = false;
+    try {
+      pendingTour = window.localStorage.getItem(`noza_tour_pending_${currentShopId}`) === '1';
+      alreadySeen = window.localStorage.getItem(`noza_tour_seen_${currentShopId}_${user.role || 'owner'}`) === '1';
+    } catch {
+      return;
+    }
+
+    const isFreshEmptyShop = !alreadySeen && products.length === 0 && sales.length === 0;
+    if (!pendingTour && !isFreshEmptyShop) return;
+
+    const timerId = window.setTimeout(() => {
+      try {
+        window.localStorage.removeItem(`noza_tour_pending_${currentShopId}`);
+      } catch {
+        // Ignore storage failures
+      }
+      setTourPracticeActive(false);
+      setTourStepIndex(0);
+      setTourActive(true);
+    }, 300);
+
+    return () => window.clearTimeout(timerId);
+  }, [isAuthenticated, authLoading, shop.id, shopDataLoadedForId, user.role, products.length, sales.length]);
+
   return (
     <AppContext.Provider
       value={{
@@ -296,6 +378,7 @@ export function AppProvider({ children }) {
         toggleTheme,
         shop,
         setShop,
+        updateShopCredits,
         user,
         setUser,
         products,
@@ -311,6 +394,13 @@ export function AppProvider({ children }) {
         refreshShopData,
         logout,
         upgradePlan,
+        tourActive,
+        tourStepIndex,
+        tourPracticeActive,
+        setTourStepIndex,
+        setTourPracticeActive,
+        startTour,
+        closeTour,
       }}
     >
       {children}

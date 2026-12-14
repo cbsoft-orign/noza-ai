@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { ensureActiveShop, readShopSession } from '@/lib/shop-session';
+import { checkShopAiCredits, consumeShopAiCredits } from '@/lib/ai-credits';
+import { ensureActiveShop, isShopOwner, readShopSession } from '@/lib/shop-session';
 import { supabase } from '@/lib/supabase';
 import { recordUsageEvent } from '@/lib/telemetry';
 
@@ -254,7 +255,7 @@ export async function POST(request: NextRequest) {
     const activeCheck = await ensureActiveShop(session.shopId);
     if (!activeCheck.ok) return activeCheck.response;
   }
-  const response = await handleTranscribePost(request);
+  const response = await handleTranscribePost(request, session);
   const status = response.ok ? 'success' : 'error';
   await recordUsageEvent({
     shopId: session?.shopId ?? null,
@@ -266,8 +267,24 @@ export async function POST(request: NextRequest) {
   return response;
 }
 
-async function handleTranscribePost(request: NextRequest) {
+async function handleTranscribePost(
+  request: NextRequest,
+  session: ReturnType<typeof readShopSession>
+) {
   const corsHeaders = getCorsHeaders(request);
+
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, message: 'Session expired. Please sign in again.' },
+      { status: 401, headers: corsHeaders }
+    );
+  }
+  if (!isShopOwner(session)) {
+    return NextResponse.json(
+      { ok: false, message: 'This feature is only available to shop owners.' },
+      { status: 403, headers: corsHeaders }
+    );
+  }
 
   if (!process.env.GROQ_API_KEY) {
     return NextResponse.json(
@@ -276,6 +293,20 @@ async function handleTranscribePost(request: NextRequest) {
         message: 'GROQ_API_KEY is not set on the Render environment. Please add it to your Render service environment variables.',
       },
       { status: 503, headers: corsHeaders }
+    );
+  }
+
+  const creditCheck = await checkShopAiCredits(session.shopId, 'ai_voice_transcribe');
+  if (!creditCheck.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: 'INSUFFICIENT_CREDITS',
+        credits_required: creditCheck.required,
+        credits_remaining: creditCheck.remaining,
+        message: creditCheck.message,
+      },
+      { status: creditCheck.status, headers: corsHeaders }
     );
   }
 
@@ -535,6 +566,8 @@ Return ONLY a valid JSON object matching this schema:
       }
     }
 
+    const creditUsage = await consumeShopAiCredits(session.shopId, 'ai_voice_transcribe');
+
     return NextResponse.json(
       {
         ok: true,
@@ -548,6 +581,8 @@ Return ONLY a valid JSON object matching this schema:
         customer_name: command.customer_name ?? null,
         buying_price: command.buying_price ?? null,
         selling_price: command.selling_price ?? null,
+        credits_used: creditUsage.credits_used,
+        credits_remaining: creditUsage.credits_remaining,
       },
       { headers: corsHeaders }
     );

@@ -3,6 +3,7 @@ import { Navigate, Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopNavbar from './TopNavbar';
 import MobileBottomNav from './MobileBottomNav';
+import InteractiveTour from '../tour/InteractiveTour';
 import { navigationItems } from '../../data/navigationData';
 import { useApp } from '../../context/useApp';
 import { useLocation } from 'react-router-dom';
@@ -41,7 +42,7 @@ export default function DashboardLayout() {
     return <Navigate to="/dashboard" replace />;
   }
   const visibleNavigationItems = user.role === 'worker'
-    ? navigationItems.filter((item) => ['dashboard', 'products', 'pos'].includes(item.id))
+    ? navigationItems.filter((item) => ['dashboard', 'products', 'pos', 'orders'].includes(item.id))
     : navigationItems;
 
   return (
@@ -60,6 +61,7 @@ export default function DashboardLayout() {
 
       {/* Thumb-friendly Mobile Bottom Navigation */}
       <MobileBottomNav onOpenMenu={() => setMobileOpen(true)} />
+      <InteractiveTour />
     </div>
   );
 }

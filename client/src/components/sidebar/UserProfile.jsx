@@ -12,22 +12,22 @@ export default function UserProfile() {
   return (
     <div
       onClick={() => navigate('/settings')}
-      className={`p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-between shadow-sm ${
+      className={`p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
         theme === 'dark'
-          ? 'bg-[#101516] border-[#202829] hover:border-[#08D9C0]/50 text-white'
-          : 'bg-white border-slate-200 hover:border-[#087E73]/50 text-slate-900'
+          ? 'bg-[#101516] border-[#242D2F] hover:border-slate-500 text-white'
+          : 'bg-white border-slate-200 hover:border-slate-300 text-slate-900'
       }`}
     >
       <div className="flex items-center gap-2.5 overflow-hidden">
-        <div className={`w-9 h-9 rounded-full ${theme === 'dark' ? 'bg-[#07090A] border-[#08D9C0]/60 text-white' : 'bg-slate-100 border-slate-300 text-slate-800'} border flex items-center justify-center shrink-0 shadow-sm`}>
-          <User className="w-4 h-4 text-[#08D9C0]" />
+        <div className={`w-9 h-9 rounded-full ${theme === 'dark' ? 'bg-[#07090A] border-[#2A3537] text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800'} border flex items-center justify-center shrink-0`}>
+          <User className="w-4 h-4" />
         </div>
         <div className="overflow-hidden">
           <p className="text-sm font-medium truncate">{user.name}</p>
-          <p className={`text-[10px] truncate uppercase tracking-wider ${theme === 'dark' ? 'text-[#747E80]' : 'text-slate-500'}`}>{roleLabel} • {shop.name}</p>
+          <p className={`text-[11px] truncate uppercase tracking-wider ${theme === 'dark' ? 'text-slate-300' : 'text-slate-600'}`}>{roleLabel} • {shop.name}</p>
         </div>
       </div>
-      <ChevronDown className={`w-4 h-4 ${theme === 'dark' ? 'text-[#747E80]' : 'text-slate-400'}`} />
+      <ChevronDown className={`w-4 h-4 ${theme === 'dark' ? 'text-slate-300' : 'text-slate-500'}`} />
     </div>
   );
 }

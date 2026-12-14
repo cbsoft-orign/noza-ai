@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Store, Globe, CheckCircle2, MapPin, Phone, Copy, QrCode } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import logoImg from '../assets/nozalogo_b2dda888.png';
@@ -86,14 +86,19 @@ export default function Settings() {
     }
   };
 
-  const copyShopLink = async () => {
+  const copyShopLink = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(shopUrl);
       setShareMessage(lang === 'rw' ? 'Linki yakoporowewe.' : 'Shop link copied.');
     } catch {
       setShareMessage(lang === 'rw' ? 'Ntibyashobotse gukoporora linki.' : 'Could not copy the shop link.');
     }
-  };
+  }, [shopUrl, lang]);
+
+  useEffect(() => {
+    window.addEventListener('noza:tour-copy-shop-link', copyShopLink);
+    return () => window.removeEventListener('noza:tour-copy-shop-link', copyShopLink);
+  }, [copyShopLink]);
 
   const downloadShopQr = () => {
     const canvas = qrCanvasRef.current;
@@ -188,6 +193,7 @@ export default function Settings() {
       )}
 
       <section
+        data-tour="settings-qr"
         className={`min-w-0 border rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-8 shadow-sm ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
@@ -378,7 +384,7 @@ export default function Settings() {
                 value={shop.phone}
                 disabled
                 className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm border cursor-not-allowed ${
-                  dark ? 'bg-[#07090A]/50 border-[#202829] text-[#747E80]' : 'bg-slate-100 border-slate-200 text-slate-400'
+                  dark ? 'bg-[#07090A] border-[#202829] text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-600'
                 }`}
               />
             </div>
@@ -394,7 +400,9 @@ export default function Settings() {
             <button
               type="submit"
               disabled={!isShopOwner || saving}
-              className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+              className={`w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-xs sm:text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+              }`}
             >
               {saving ? t.settings.savingChanges : t.settings.saveChanges}
             </button>
@@ -404,12 +412,12 @@ export default function Settings() {
 
       {/* Language Settings */}
       <div
-        className={`border rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-6 shadow-sm transition-colors ${
+        className={`border rounded-2xl p-5 sm:p-8 space-y-6 transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
       >
-        <div className={`flex items-center gap-3 pb-4 border-b ${dark ? 'border-[#202829]' : 'border-slate-100'}`}>
-          <div className="w-9 h-9 rounded-xl bg-[#087E73]/20 text-[#08D9C0] flex items-center justify-center">
+        <div className={`flex items-center gap-3 pb-4 border-b ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${dark ? 'bg-[#07090A] text-[#08D9C0]' : 'bg-slate-100 text-[#087E73]'}`}>
             <Globe className="w-5 h-5" />
           </div>
           <h3 className={`font-bold text-base sm:text-lg ${dark ? 'text-white' : 'text-slate-900'}`}>
@@ -417,19 +425,19 @@ export default function Settings() {
           </h3>
         </div>
 
-        <div className="max-w-md">
-          <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+        <div className="max-w-md space-y-2.5">
+          <label className={`block text-xs font-semibold uppercase tracking-wider ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
             {t.settings.defaultLangLabel}
           </label>
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
+              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-colors ${
                 lang === 'en'
-                  ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
+                  ? dark ? 'bg-[#08D9C0] text-slate-950 border-[#08D9C0]' : 'bg-[#087E73] text-white border-[#087E73]'
                   : dark
-                  ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
+                  ? 'bg-[#07090A] text-white border-[#242D2F] hover:border-slate-500'
                   : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
               }`}
             >
@@ -438,11 +446,11 @@ export default function Settings() {
             <button
               type="button"
               onClick={() => setLang('rw')}
-              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-all active:scale-95 ${
+              className={`py-3 px-4 rounded-xl font-bold text-xs sm:text-sm border transition-colors ${
                 lang === 'rw'
-                  ? 'bg-[#08D9C0] text-black border-[#08D9C0] shadow-md shadow-[#08D9C0]/20'
+                  ? dark ? 'bg-[#08D9C0] text-slate-950 border-[#08D9C0]' : 'bg-[#087E73] text-white border-[#087E73]'
                   : dark
-                  ? 'bg-[#07090A] text-white border-[#202829] hover:border-slate-700'
+                  ? 'bg-[#07090A] text-white border-[#242D2F] hover:border-slate-500'
                   : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
               }`}
             >

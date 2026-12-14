@@ -64,7 +64,7 @@ export default function SignIn() {
 
   return (
     <div className={`min-h-screen flex items-center justify-center p-4 sm:p-6 selection:bg-teal-200 selection:text-teal-950 ${dark ? 'bg-[#07090a] text-white' : 'bg-slate-50 text-slate-900'} animate-fadeIn`}>
-      <div className={`w-full max-w-md border rounded-2xl sm:rounded-3xl p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-xl'}`}>
+      <div className={`w-full max-w-md border rounded-2xl p-6 sm:p-8 ${dark ? 'bg-[#111516] border-[#202829]' : 'bg-white border-slate-200 shadow-sm'}`}>
         <div className="flex items-center justify-between gap-3 mb-6">
           <button
             type="button"
@@ -89,13 +89,13 @@ export default function SignIn() {
 
         <div className="mb-6">
           <h1 className={`font-extrabold text-xl sm:text-2xl ${dark ? 'text-white' : 'text-slate-900'}`}>{t.auth.signInTitle}</h1>
-          <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.signInSubtitle}</p>
+          <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.auth.signInSubtitle}</p>
         </div>
 
         <form onSubmit={handleSignIn} className="space-y-4">
           {error && <p role="alert" className="text-xs sm:text-sm text-red-500 font-semibold">{error}</p>}
           <div>
-            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{t.auth.loginIdentifierLabel}</label>
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>{t.auth.loginIdentifierLabel}</label>
             <div className="relative">
               <AtSign className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
@@ -104,17 +104,17 @@ export default function SignIn() {
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder={t.auth.loginIdentifierPlaceholder}
                 className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                  dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                  dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                 }`}
                 required
                 autoComplete="username"
               />
             </div>
-            <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{t.auth.loginIdentifierHint}</p>
+            <p className={`text-[11px] mt-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.auth.loginIdentifierHint}</p>
           </div>
 
           <div>
-            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-300' : 'text-slate-700'}`}>
+            <label className={`block text-xs font-semibold uppercase tracking-wider mb-1.5 ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
               {t.auth.passwordLabel}
             </label>
             <div className="relative">
@@ -127,7 +127,7 @@ export default function SignIn() {
                 autoComplete="current-password"
                 maxLength={128}
                 className={`w-full border rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                  dark ? 'bg-[#07090a] border-[#202829] text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+                  dark ? 'bg-[#07090a] border-[#242D2F] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
                 }`}
                 required
               />
@@ -137,10 +137,12 @@ export default function SignIn() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-extrabold text-sm sm:text-base hover:opacity-95 transition-all flex items-center justify-center gap-2 active:scale-95 shadow-lg shadow-[#08D9C0]/20 disabled:opacity-50"
+            className={`w-full py-3.5 rounded-xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 disabled:opacity-50 ${
+              dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             {loading ? (
-              <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : (
               <>
                 <span>{t.auth.enterDashboard}</span>
@@ -161,7 +163,7 @@ export default function SignIn() {
         </div>
 
         <div className="mt-6 text-center space-y-2">
-          <p className={`text-xs sm:text-sm ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
+          <p className={`text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
             {t.auth.noShopYet}{' '}
             <button onClick={() => navigate('/signup')} className={`font-bold hover:underline ${dark ? 'text-[#08d9c0]' : 'text-[#087e73]'}`}>
               {t.auth.createShopLink}

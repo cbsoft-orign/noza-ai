@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FileText, TrendingUp, DollarSign, Send, CheckCircle2, ShoppingBag, Download, Trophy } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { apiUrl } from '../api';
@@ -6,7 +6,7 @@ import { getTranslations } from '../data/translations';
 import { formatUnitLabel } from '../data/productUnits';
 
 export default function Reports() {
-  const { sales, shop, user, theme, lang } = useApp();
+  const { sales, shop, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const [triggering, setTriggering] = useState(false);
@@ -16,12 +16,6 @@ export default function Reports() {
   const [period, setPeriod] = useState('day');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
-  const [payoutBalance, setPayoutBalance] = useState(0);
-  const [payouts, setPayouts] = useState([]);
-  const [payoutAmount, setPayoutAmount] = useState('');
-  const [payoutBusy, setPayoutBusy] = useState(false);
-  const [payoutError, setPayoutError] = useState('');
-  const [payoutMessage, setPayoutMessage] = useState('');
 
   const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const range = useMemo(() => {
@@ -94,48 +88,6 @@ export default function Reports() {
   const soldByLabel = (sale) => sale.sold_by === 'worker'
     ? sale.sold_by_name || t.reports.unidentifiedWorker
     : sale.sold_by === 'owner' ? t.team.shopOwnerBadge : sale.sold_by;
-
-  const loadPayouts = async () => {
-    const response = await fetch(apiUrl('/api/payouts'), { credentials: 'include', cache: 'no-store' });
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error(data.message || 'Could not load payout balance.');
-    setPayoutBalance(Number(data.balance));
-    setPayouts(data.payouts ?? []);
-  };
-
-  useEffect(() => {
-    if (user.role !== 'owner' || !shop.id) return;
-    const refreshPayouts = () => {
-      loadPayouts().catch((error) => setPayoutError(error.message || 'Could not load payout balance.'));
-    };
-    refreshPayouts();
-    const intervalId = setInterval(refreshPayouts, 15000);
-    return () => clearInterval(intervalId);
-  }, [user.role, shop.id]);
-
-  const requestPayout = async (event) => {
-    event.preventDefault();
-    setPayoutBusy(true);
-    setPayoutError('');
-    setPayoutMessage('');
-    try {
-      const response = await fetch(apiUrl('/api/payouts'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ amount: Number(payoutAmount) }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.message || 'Could not request payout.');
-      setPayoutMessage(data.message || 'Payout request sent.');
-      setPayoutAmount('');
-      await loadPayouts();
-    } catch (error) {
-      setPayoutError(error.message || 'Could not request payout.');
-    } finally {
-      setPayoutBusy(false);
-    }
-  };
 
   const exportPdf = async () => {
     if (!customRangeReady) return;
@@ -284,7 +236,7 @@ export default function Reports() {
             {t.reports.subtitle}
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div data-tour="reports-actions" className="flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
             onClick={exportPdf}
@@ -302,10 +254,14 @@ export default function Reports() {
             type="button"
             onClick={triggerDailyReport}
             disabled={triggering}
-            className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
+            className={`px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 ${
+              dark
+                ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
+                : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             {triggering ? (
-              <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : (
               <Send className="w-4 h-4" />
             )}
@@ -318,7 +274,11 @@ export default function Reports() {
       {reportSent && (
         <div
           role="status"
-          className="p-4 rounded-2xl bg-[#087E73]/20 border border-[#08D9C0] text-[#08D9C0] font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn shadow-lg shadow-[#08D9C0]/10"
+          className={`p-4 rounded-xl border font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn ${
+            dark
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
         >
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{t.reports.digestSuccess(shop.phone)}</span>
@@ -338,7 +298,11 @@ export default function Reports() {
                 type="button"
                 key={value}
                 onClick={() => setPeriod(value)}
-                className={`rounded-xl px-3 py-2 text-xs font-bold ${period === value ? 'bg-[#08D9C0] text-black' : dark ? 'bg-[#07090A] text-slate-300' : 'bg-slate-100 text-slate-700'}`}
+                className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                  period === value
+                    ? dark ? 'bg-[#08D9C0] text-slate-950' : 'bg-[#087E73] text-white'
+                    : dark ? 'bg-[#07090A] text-slate-200 border border-[#242D2F]' : 'bg-slate-100 text-slate-700'
+                }`}
               >
                 {label}
               </button>
@@ -346,18 +310,18 @@ export default function Reports() {
           </div>
           {period === 'custom' && (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs font-semibold text-slate-500">
+              <label className={`text-xs font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {lang === 'rw' ? 'Kuva' : 'From'}
-                <input type="date" value={customStart} max={customEnd || undefined} onChange={(event) => setCustomStart(event.target.value)} className={`ml-2 rounded-lg border px-2 py-1.5 ${dark ? 'border-[#202829] bg-[#07090A] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
+                <input type="date" value={customStart} max={customEnd || undefined} onChange={(event) => setCustomStart(event.target.value)} className={`ml-2 rounded-lg border px-2 py-1.5 ${dark ? 'border-[#242D2F] bg-[#07090A] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
               </label>
-              <label className="text-xs font-semibold text-slate-500">
+              <label className={`text-xs font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {lang === 'rw' ? 'Kugeza' : 'To'}
-                <input type="date" value={customEnd} min={customStart || undefined} onChange={(event) => setCustomEnd(event.target.value)} className={`ml-2 rounded-lg border px-2 py-1.5 ${dark ? 'border-[#202829] bg-[#07090A] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
+                <input type="date" value={customEnd} min={customStart || undefined} onChange={(event) => setCustomEnd(event.target.value)} className={`ml-2 rounded-lg border px-2 py-1.5 ${dark ? 'border-[#242D2F] bg-[#07090A] text-white' : 'border-slate-200 bg-white text-slate-900'}`} />
               </label>
             </div>
           )}
         </div>
-        <p className="mt-3 text-xs text-slate-500">
+        <p className={`mt-3 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
           {periodLabel}
           {period === 'custom' && customRangeReady && range.start && range.end
             ? ` · ${dateKey(range.start)} – ${dateKey(new Date(range.end.getTime() - 86400000))}`
@@ -370,78 +334,78 @@ export default function Reports() {
       </section>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 sm:gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 sm:gap-5">
         <div
-          className={`p-5 sm:p-6 rounded-2xl sm:rounded-3xl border shadow-sm transition-colors ${
+          className={`p-5 rounded-2xl border transition-colors ${
             dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
               {lang === 'rw' ? `Ibyacurujwe · ${periodLabel}` : `Sales · ${periodLabel}`}
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#087E73]/20 border border-[#08D9C0]/30 flex items-center justify-center text-[#08D9C0]">
+            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${dark ? 'bg-[#07090A] border-[#242D2F] text-[#08D9C0]' : 'bg-slate-50 border-slate-200 text-[#087E73]'}`}>
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <h3 className={`text-xl sm:text-2xl font-black mt-3 tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
+          <h3 className={`text-xl sm:text-2xl font-bold mt-3 tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
             RWF {totalSalesRevenue.toLocaleString()}
           </h3>
-          <p className="text-xs text-[#08D9C0] mt-1.5 flex items-center gap-1 font-semibold">
+          <p className={`text-xs mt-1.5 flex items-center gap-1 font-semibold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
             <TrendingUp className="w-3.5 h-3.5" /> {filteredSales.length} {t.reports.transactions.toLowerCase()}
           </p>
         </div>
 
         <div
-          className={`p-5 sm:p-6 rounded-2xl sm:rounded-3xl border shadow-sm transition-colors ${
+          className={`p-5 rounded-2xl border transition-colors ${
             dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
               {t.reports.netProfit}
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#087E73]/20 border border-[#08D9C0]/30 flex items-center justify-center text-[#08D9C0]">
+            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${dark ? 'bg-[#07090A] border-[#242D2F] text-[#08D9C0]' : 'bg-slate-50 border-slate-200 text-[#087E73]'}`}>
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <h3 className={`text-xl sm:text-2xl font-black mt-3 tracking-tight ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
+          <h3 className={`text-xl sm:text-2xl font-bold mt-3 tracking-tight ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
             +RWF {totalProfit.toLocaleString()}
           </h3>
-          <p className="text-xs text-[#08D9C0] mt-1.5 font-semibold">{t.reports.highMargin}</p>
+          <p className={`text-xs mt-1.5 font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.highMargin}</p>
         </div>
 
         <div
-          className={`p-5 sm:p-6 rounded-2xl sm:rounded-3xl border shadow-sm transition-colors ${
+          className={`p-5 rounded-2xl border transition-colors ${
             dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+            <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
               {lang === 'rw' ? 'Amafaranga' : 'Cash'}
             </span>
-            <div className="w-9 h-9 rounded-xl bg-[#087E73]/20 border border-[#08D9C0]/30 flex items-center justify-center text-[#08D9C0]">
+            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${dark ? 'bg-[#07090A] border-[#242D2F] text-[#08D9C0]' : 'bg-slate-50 border-slate-200 text-[#087E73]'}`}>
               <FileText className="w-4 h-4" />
             </div>
           </div>
-          <h3 className={`text-xl sm:text-2xl font-black mt-3 tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
+          <h3 className={`text-xl sm:text-2xl font-bold mt-3 tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
             RWF {cashRevenue.toLocaleString()}
           </h3>
-          <p className={`text-xs mt-1.5 ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+          <p className={`text-xs mt-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
             {lang === 'rw' ? 'Ubwishyu bw’amafaranga' : 'Cash payments'}
           </p>
         </div>
 
-        <div className={`p-5 sm:p-6 rounded-2xl sm:rounded-3xl border shadow-sm ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}>
-          <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>MTN MoMo</span>
-          <h3 className="mt-3 text-xl sm:text-2xl font-black text-[#087E73]">RWF {momoRevenue.toLocaleString()}</h3>
-          <p className="mt-1.5 text-xs text-slate-500">{lang === 'rw' ? 'Ubwishyu bwa MTN MoMo' : 'MTN MoMo payments'}</p>
+        <div className={`p-5 rounded-2xl border ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}>
+          <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>MTN MoMo</span>
+          <h3 className={`mt-3 text-xl sm:text-2xl font-bold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {momoRevenue.toLocaleString()}</h3>
+          <p className={`mt-1.5 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{lang === 'rw' ? 'Ubwishyu bwa MTN MoMo' : 'MTN MoMo payments'}</p>
         </div>
 
-        <div className={`p-5 sm:p-6 rounded-2xl sm:rounded-3xl border shadow-sm ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}>
-          <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>Airtel Money</span>
-          <h3 className="mt-3 text-xl sm:text-2xl font-black text-[#087E73]">RWF {airtelRevenue.toLocaleString()}</h3>
-          <p className="mt-1.5 text-xs text-slate-500">{lang === 'rw' ? 'Ubwishyu bwa Airtel Money' : 'Airtel Money payments'}</p>
+        <div className={`p-5 rounded-2xl border ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}>
+          <span className={`text-xs sm:text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>Airtel Money</span>
+          <h3 className={`mt-3 text-xl sm:text-2xl font-bold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {airtelRevenue.toLocaleString()}</h3>
+          <p className={`mt-1.5 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{lang === 'rw' ? 'Ubwishyu bwa Airtel Money' : 'Airtel Money payments'}</p>
         </div>
       </div>
 
@@ -449,25 +413,25 @@ export default function Reports() {
         <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${dark ? 'border-[#202829]' : 'border-slate-200'}`}>
           <div>
             <h3 className={`font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>{t.reports.workerPerformance}</h3>
-            <p className="mt-1 text-xs text-slate-500">{t.reports.workerPerformanceHint}</p>
+            <p className={`mt-1 text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.workerPerformanceHint}</p>
           </div>
           {bestWorker && (
-            <div className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 ${dark ? 'border-[#08D9C0]/30 bg-[#08D9C0]/10' : 'border-teal-200 bg-teal-50'}`}>
+            <div className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 ${dark ? 'border-[#242D2F] bg-[#07090A]' : 'border-teal-200 bg-teal-50'}`}>
               <Trophy className="h-5 w-5 text-amber-500" />
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{t.reports.bestWorker}</p>
-                <p className={`text-sm font-extrabold ${dark ? 'text-white' : 'text-slate-900'}`}>{bestWorker.name}</p>
-                <p className="text-xs font-semibold text-[#087E73]">RWF {bestWorker.revenue.toLocaleString()}</p>
+                <p className={`text-[10px] font-bold uppercase tracking-wide ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.bestWorker}</p>
+                <p className={`text-sm font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>{bestWorker.name}</p>
+                <p className={`text-xs font-semibold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {bestWorker.revenue.toLocaleString()}</p>
               </div>
             </div>
           )}
         </div>
         {workerStats.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-slate-500">{t.reports.noWorkerSales}</p>
+          <p className={`px-5 py-6 text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.reports.noWorkerSales}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className={`${dark ? 'bg-[#0C1112] text-[#B4BABB]' : 'bg-slate-50 text-slate-600'} text-xs uppercase tracking-wide`}>
+              <thead className={`${dark ? 'bg-[#0C1112] text-slate-300' : 'bg-slate-50 text-slate-600'} text-xs uppercase tracking-wide`}>
                 <tr>
                   <th className="px-5 py-3">{t.reports.colWorker}</th>
                   <th className="px-5 py-3">{t.reports.colWorkerSales}</th>
@@ -477,85 +441,26 @@ export default function Reports() {
               </thead>
               <tbody className={`divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
                 {workerStats.map((worker, index) => (
-                  <tr key={worker.id} className={index === 0 ? (dark ? 'bg-[#08D9C0]/5' : 'bg-teal-50/60') : ''}>
+                  <tr key={worker.id} className={index === 0 ? (dark ? 'bg-white/[0.03]' : 'bg-teal-50/60') : ''}>
                     <td className={`px-5 py-3 font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>
                       {index === 0 && <Trophy className="mr-2 inline h-4 w-4 text-amber-500" />}
                       {worker.name}
                     </td>
-                    <td className="px-5 py-3 text-slate-500">{worker.sales}</td>
-                    <td className="px-5 py-3 font-bold text-[#087E73]">RWF {worker.revenue.toLocaleString()}</td>
-                    <td className="px-5 py-3 text-[#087E73]">RWF {worker.profit.toLocaleString()}</td>
+                    <td className={`px-5 py-3 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{worker.sales}</td>
+                    <td className={`px-5 py-3 font-bold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.revenue.toLocaleString()}</td>
+                    <td className={`px-5 py-3 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>RWF {worker.profit.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        <p className="border-t border-slate-200/20 px-5 py-3 text-xs text-slate-500">{t.reports.historicalWorkerNote}</p>
+        <p className={`border-t px-5 py-3 text-xs ${dark ? 'border-[#202829] text-slate-300' : 'border-slate-200 text-slate-600'}`}>{t.reports.historicalWorkerNote}</p>
       </section>
-
-      {user.role === 'owner' && (
-        <section className={`rounded-2xl border p-5 sm:p-6 ${dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'}`}>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h3 className={`text-lg font-extrabold ${dark ? 'text-white' : 'text-slate-900'}`}>
-                {lang === 'rw' ? 'Kubikuza amafaranga ya mobile money' : 'Withdraw mobile-money earnings'}
-              </h3>
-              <p className="mt-1 text-xs text-slate-500">
-                {lang === 'rw' ? `Kohereza kuri nomero ya nyiri iduka: ${shop.phone}` : `Paid to the shop owner’s registered phone: ${shop.phone}`}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {lang === 'rw' ? 'Amafaranga aboneka' : 'Available balance'}
-              </p>
-              <p className="mt-1 text-xl font-black text-[#087E73]">RWF {payoutBalance.toLocaleString()}</p>
-            </div>
-          </div>
-          <form onSubmit={requestPayout} className="mt-5 flex flex-col gap-3 sm:flex-row">
-            <label className="flex-1 text-xs font-semibold text-slate-500">
-              {lang === 'rw' ? 'Amafaranga ushaka kubikuza (RWF)' : 'Payout amount (RWF)'}
-              <input
-                type="number"
-                min="1"
-                max={payoutBalance}
-                step="1"
-                required
-                value={payoutAmount}
-                onChange={(event) => setPayoutAmount(event.target.value)}
-                className={`mt-1.5 w-full rounded-xl border px-3.5 py-3 text-sm ${dark ? 'border-[#202829] bg-[#07090A] text-white' : 'border-slate-200 bg-slate-50 text-slate-900'}`}
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={payoutBusy || !payoutAmount || Number(payoutAmount) > payoutBalance}
-              className="self-end rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] px-5 py-3 text-sm font-extrabold text-black disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {payoutBusy ? (lang === 'rw' ? 'Birimo koherezwa...' : 'Requesting...') : (lang === 'rw' ? 'Kubikuza' : 'Request payout')}
-            </button>
-          </form>
-          {payoutError && <p role="alert" className="mt-3 text-sm font-semibold text-rose-500">{payoutError}</p>}
-          {payoutMessage && <p role="status" className="mt-3 text-sm font-semibold text-emerald-500">{payoutMessage}</p>}
-          {payouts.length > 0 && (
-            <div className="mt-5 space-y-2 border-t border-slate-200/20 pt-4">
-              <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{lang === 'rw' ? 'Ibikorwa biheruka' : 'Recent payouts'}</h4>
-              {payouts.slice(0, 5).map((payout) => (
-                <div key={payout.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-slate-500">{new Date(payout.created_at).toLocaleString()}</span>
-                  <span className="font-bold">RWF {Number(payout.amount).toLocaleString()}</span>
-                  <span className={`text-xs font-bold capitalize ${payout.status === 'paid' ? 'text-emerald-500' : payout.status === 'failed' ? 'text-rose-500' : 'text-amber-500'}`}>
-                    {payout.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* Transaction Log Container */}
       <div
-        className={`border rounded-2xl sm:rounded-3xl overflow-hidden shadow-sm transition-colors ${
+        className={`border rounded-2xl overflow-hidden transition-colors ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
       >
@@ -567,7 +472,7 @@ export default function Reports() {
           <h3 className={`font-bold text-sm sm:text-base ${dark ? 'text-white' : 'text-slate-900'}`}>
             {t.reports.transactionLog}
           </h3>
-          <span className={`text-xs ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>
+          <span className={`text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
             {t.reports.showingRecent}
           </span>
         </div>
@@ -575,9 +480,9 @@ export default function Reports() {
         {/* ============================================================ */}
         {/* MOBILE VIEW (< md): Responsive Transaction Cards */}
         {/* ============================================================ */}
-        <div className="block md:hidden divide-y divide-slate-100 dark:divide-[#202829]">
+        <div className={`block md:hidden divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
           {filteredSales.length === 0 ? (
-            <div className={`py-12 text-center text-xs sm:text-sm ${dark ? 'text-[#747E80]' : 'text-slate-400'}`}>
+            <div className={`py-12 text-center text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
               {t.reports.noSalesYet}
             </div>
           ) : (
@@ -585,14 +490,14 @@ export default function Reports() {
               <div key={s.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-[#087E73]/20 text-[#08D9C0] flex items-center justify-center shrink-0">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${dark ? 'bg-[#07090A] text-[#08D9C0]' : 'bg-slate-100 text-[#087E73]'}`}>
                       <ShoppingBag className="w-4 h-4" />
                     </div>
                     <div>
                       <h4 className={`font-bold text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
                         {s.product_name}
                       </h4>
-                      <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      <p className={`text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                         {s.quantity_sold} {s.product_unit ? formatUnitLabel(s.product_unit, lang) : ''} · {new Date(s.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </p>
                     </div>

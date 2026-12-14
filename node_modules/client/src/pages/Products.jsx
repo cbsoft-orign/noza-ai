@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Package,
@@ -7,10 +7,11 @@ import {
   Sparkles,
   AlertTriangle,
   PackagePlus,
+  CheckCircle2,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/useApp';
-import { apiUrl } from '../api';
+import AIShelfScannerModal from '../components/products/AIShelfScannerModal';
 import {
   discreteProductUnits,
   formatUnitAmount,
@@ -21,7 +22,7 @@ import {
 import { getTranslations } from '../data/translations';
 
 export default function Products() {
-  const { shop, user, products, addProduct, addStock, theme, lang } = useApp();
+  const { shop, user, products, addProduct, addStock, updateShopCredits, theme, lang } = useApp();
   const t = getTranslations(lang);
   const dark = theme === 'dark';
   const isOwner = user.role === 'owner';
@@ -41,8 +42,8 @@ export default function Products() {
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState('piece');
   const [unitManuallySelected, setUnitManuallySelected] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const [scanResult, setScanResult] = useState(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scanSuccessMessage, setScanSuccessMessage] = useState('');
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
 
@@ -106,35 +107,26 @@ export default function Products() {
     setIsAddModalOpen(true);
   };
 
-  const handleImageScan = async () => {
-    setScanning(true);
-    try {
-      const res = await fetch(apiUrl('/api/products/from-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ village: shop.village }),
-      });
-      const data = await res.json();
-      if (data.ok && data.items) {
-        setScanResult(data.items);
-      }
-    } catch {
-      setScanResult([
-        { name: 'Umuceri (Imported)', estimated_price: 1600, confidence: 0.95 },
-        { name: 'Isukari (Imported)', estimated_price: 1300, confidence: 0.92 },
-      ]);
-    } finally {
-      setScanning(false);
-    }
+  const openScanner = () => {
+    setScanSuccessMessage('');
+    setIsScannerOpen(true);
   };
 
+  useEffect(() => {
+    const onTourOpenScanner = () => {
+      setScanSuccessMessage('');
+      setIsScannerOpen(true);
+    };
+    window.addEventListener('noza:tour-open-scanner', onTourOpenScanner);
+    return () => window.removeEventListener('noza:tour-open-scanner', onTourOpenScanner);
+  }, []);
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 animate-fadeIn">
+    <div className="mx-auto w-full max-w-7xl space-y-5 animate-fadeIn">
       {/* Top Header Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className={`text-2xl sm:text-3xl font-extrabold ${dark ? 'text-white' : 'text-slate-900'}`}>
+          <h2 className={`text-2xl sm:text-3xl font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
             {t.products.title}
           </h2>
           <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
@@ -142,23 +134,40 @@ export default function Products() {
           </p>
         </div>
         {isOwner && <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-          <button
-            type="button"
-            onClick={handleImageScan}
-            disabled={scanning}
-            className={`px-3.5 sm:px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition active:scale-95 flex items-center gap-2 ${
-              dark
-                ? 'bg-[#101516] border-[#202829] text-[#08D9C0] hover:border-[#08D9C0]'
-                : 'bg-white border-slate-200 text-[#087E73] hover:border-[#087E73]'
+          <span
+            className={`px-2.5 py-2 rounded-lg border text-xs font-semibold ${
+              Number(shop.credits ?? 0) <= 0
+                ? dark
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
+                : dark
+                ? 'bg-[#101516] border-[#242D2F] text-slate-200'
+                : 'bg-white border-slate-200 text-slate-700'
             }`}
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>{scanning ? t.products.scanningShelf : t.products.aiShelfScanner}</span>
+            {t.voice.aiCreditsRemaining(Number(shop.credits ?? 0))}
+          </span>
+          <button
+            type="button"
+            data-tour="products-scanner-btn"
+            onClick={openScanner}
+            className={`px-3.5 sm:px-4 py-2.5 rounded-lg border text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 ${
+              dark
+                ? 'bg-[#101516] border-[#2A3537] text-slate-100 hover:border-[#08D9C0]'
+                : 'bg-white border-slate-300 text-slate-800 hover:border-[#087E73]'
+            }`}
+          >
+            <Sparkles className={`w-4 h-4 shrink-0 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`} />
+            <span>{t.products.aiShelfScanner}</span>
           </button>
           <button
             type="button"
             onClick={openAddProduct}
-            className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 transition-transform active:scale-95 shadow-lg shadow-[#08D9C0]/20 flex items-center gap-2"
+            className={`px-4 sm:px-5 py-2.5 rounded-lg font-semibold text-xs sm:text-sm transition-colors flex items-center gap-2 ${
+              dark
+                ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]'
+                : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             <Plus className="w-4 h-4 shrink-0 stroke-[3]" />
             <span>{t.products.addProduct}</span>
@@ -168,7 +177,7 @@ export default function Products() {
 
       {/* Free Plan Meter */}
       {isOwner && shop.plan === 'free' && <div
-        className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
+        className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
       >
@@ -192,80 +201,38 @@ export default function Products() {
             }`}
           >
             <div
-              className="bg-gradient-to-r from-[#087E73] to-[#08D9C0] h-full rounded-full transition-all duration-500"
+              className="bg-[#08D9C0] h-full rounded-full transition-all duration-300"
               style={{ width: `${Math.min(100, (products.length / 10) * 100)}%` }}
             />
           </div>
-          <span className="text-xs font-bold shrink-0">{products.length}/10</span>
+          <span className={`text-xs font-bold shrink-0 ${dark ? 'text-white' : 'text-slate-900'}`}>{products.length}/10</span>
         </div>
       </div>}
 
-      {/* AI Shelf Scan Results Banner */}
-      {scanResult && (
+      {/* AI Shelf Scan Import Success Banner */}
+      {scanSuccessMessage && (
         <div
-          className={`p-4 sm:p-5 rounded-2xl border space-y-3 animate-fadeIn ${
-            dark ? 'bg-[#0C1112] border-[#08D9C0]/40' : 'bg-white border-slate-200 shadow-sm'
+          className={`p-3.5 sm:p-4 rounded-xl border flex items-center justify-between gap-3 animate-fadeIn ${
+            dark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <h3 className={`font-semibold text-sm sm:text-base flex items-center gap-2 ${dark ? 'text-white' : 'text-slate-900'}`}>
-              <Sparkles className={`w-4 h-4 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`} />
-              {t.products.scanDetectedTitle}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setScanResult(null)}
-              className={`p-1 rounded-lg ${dark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'}`}
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span>{scanSuccessMessage}</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {scanResult.map((item, idx) => (
-              <div
-                key={idx}
-                className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
-                  dark ? 'bg-[#101516] border-[#202829]' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div>
-                  <p className={`font-semibold text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>{item.name}</p>
-                  <p className={`text-xs ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
-                    {t.products.estPrice} RWF {item.estimated_price?.toLocaleString()}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    addProduct({
-                      name: item.name,
-                      name_kv: item.name.toLowerCase(),
-                      buying_price: Math.round(item.estimated_price * 0.8),
-                      selling_price: item.estimated_price,
-                      quantity: 10,
-                      unit: item.unit || suggestProductUnit(item.name),
-                      low_stock_threshold: 2,
-                    }).then((success) => {
-                      if (success) setScanResult(null);
-                    });
-                  }}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition active:scale-95 shrink-0 ${
-                    dark
-                      ? 'bg-[#087E73]/20 border-[#08D9C0]/40 text-[#08D9C0] hover:bg-[#087E73]/40'
-                      : 'bg-white border-teal-200 text-[#087E73] hover:bg-teal-50'
-                  }`}
-                >
-                  {t.products.importBtn}
-                </button>
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setScanSuccessMessage('')}
+            className={`p-1 rounded-lg ${dark ? 'text-emerald-300 hover:text-white' : 'text-emerald-700 hover:text-emerald-950'}`}
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
       {/* Main Catalog Container */}
       <div
-        className={`border rounded-2xl sm:rounded-3xl overflow-hidden shadow-sm transition-colors ${
+        className={`border rounded-xl overflow-hidden ${
           dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
         }`}
       >
@@ -275,7 +242,7 @@ export default function Products() {
             dark ? 'border-[#202829]' : 'border-slate-200'
           }`}
         >
-          <div className="relative w-full sm:max-w-xs">
+          <div data-tour="products-search-bar" className="relative w-full sm:max-w-xs">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
             <input
               type="text"
@@ -284,7 +251,7 @@ export default function Products() {
               placeholder={t.products.searchPlaceholder}
               className={`w-full rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm transition focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] border ${
                 dark
-                  ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-500'
+                  ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400'
                   : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
               }`}
             />
@@ -292,7 +259,7 @@ export default function Products() {
               <button
                 type="button"
                 onClick={() => setSearchState({ source: searchFromUrl, value: '' })}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-200"
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 ${dark ? 'text-slate-300 hover:text-white' : 'text-slate-500 hover:text-slate-900'}`}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -346,9 +313,9 @@ export default function Products() {
         {/* ============================================================ */}
         {/* MOBILE VIEW (< md): Ergonomic Product Cards */}
         {/* ============================================================ */}
-        <div className="block md:hidden divide-y divide-slate-100 dark:divide-[#202829]">
+        <div className={`block md:hidden divide-y ${dark ? 'divide-[#202829]' : 'divide-slate-200'}`}>
           {filteredProducts.length === 0 ? (
-            <div className={`py-12 text-center text-xs sm:text-sm ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <div className={`py-12 text-center text-xs sm:text-sm ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
               {normalizedSearch ? t.products.noMatch : t.products.noProducts}
             </div>
           ) : (
@@ -358,41 +325,53 @@ export default function Products() {
               return (
                 <div key={p.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className={`font-bold text-sm sm:text-base ${dark ? 'text-white' : 'text-slate-900'}`}>
+                    <div className="min-w-0">
+                      <h4 className={`break-words font-bold text-sm sm:text-base ${dark ? 'text-white' : 'text-slate-900'}`}>
                         {p.name}
                       </h4>
-                      <p className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      <p className={`text-xs ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                         {formatUnitLabel(p.unit, lang)}
                       </p>
                     </div>
                     {isLow ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold bg-amber-500/10 border-amber-500/30 text-amber-400">
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                          dark
+                            ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                      >
                         <AlertTriangle className="w-3 h-3" /> {t.products.lowStock}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold bg-[#08D9C0]/10 border-[#08D9C0]/30 text-[#08D9C0]">
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                          dark
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        }`}
+                      >
                         {t.products.inStock}
                       </span>
                     )}
                   </div>
 
-                  <div className={`grid ${isOwner ? 'grid-cols-3' : 'grid-cols-2'} gap-2 py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#07090A] text-xs`}>
+                  <div className={`grid ${isOwner ? 'grid-cols-3' : 'grid-cols-2'} gap-2 py-2 px-3 rounded-xl text-xs ${dark ? 'bg-[#0B0F10]' : 'bg-slate-50'}`}>
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colSelling}</span>
-                      <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
+                      <span className={`text-[11px] block uppercase font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.products.colSelling}</span>
+                      <span className={`break-words font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
                         RWF {p.selling_price.toLocaleString()}
                       </span>
                     </div>
                     {isOwner && <div>
-                      <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colMargin}</span>
-                      <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
+                      <span className={`text-[11px] block uppercase font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.products.colMargin}</span>
+                      <span className={`break-words font-bold text-xs sm:text-sm ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
                         +RWF {margin.toLocaleString()}
                       </span>
                     </div>}
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase font-medium">{t.products.colStock}</span>
-                      <span className={`font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
+                      <span className={`text-[11px] block uppercase font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.products.colStock}</span>
+                      <span className={`break-words font-bold text-xs sm:text-sm ${dark ? 'text-white' : 'text-slate-900'}`}>
                         {formatUnitAmount(p.quantity, p.unit, lang)}
                       </span>
                     </div>
@@ -405,10 +384,10 @@ export default function Products() {
                         setProductToRestock(p);
                         setRestockQuantity('');
                       }}
-                      className={`w-full py-2.5 px-3 rounded-xl border text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+                      className={`w-full py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
                         dark
-                          ? 'border-[#08D9C0]/40 text-[#08D9C0] hover:bg-[#08D9C0]/10'
-                          : 'border-teal-200 text-[#087E73] hover:bg-teal-50'
+                          ? 'border-[#2A3537] text-slate-100 hover:border-[#08D9C0]'
+                          : 'border-slate-300 text-slate-800 hover:border-[#087E73]'
                       }`}
                     >
                       <PackagePlus className="w-4 h-4" />
@@ -468,7 +447,7 @@ export default function Products() {
                       </td>}
                       <td className={`py-4 px-6 font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
                         RWF {p.selling_price.toLocaleString()}{' '}
-                        <span className="font-normal text-xs text-slate-500">/ {formatUnitLabel(p.unit, lang)}</span>
+                        <span className={`font-normal text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>/ {formatUnitLabel(p.unit, lang)}</span>
                       </td>
                       {isOwner && <td className={`py-4 px-6 font-semibold ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
                         +RWF {margin.toLocaleString()}
@@ -478,11 +457,23 @@ export default function Products() {
                       </td>
                       <td className="py-4 px-6">
                         {isLow ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold bg-amber-500/10 border-amber-500/30 text-amber-400">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold ${
+                              dark
+                                ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                                : 'bg-amber-50 border-amber-200 text-amber-800'
+                            }`}
+                          >
                             <AlertTriangle className="w-3 h-3" /> {t.products.lowStock}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold bg-[#08D9C0]/10 border-[#08D9C0]/30 text-[#08D9C0]">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-semibold ${
+                              dark
+                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            }`}
+                          >
                             {t.products.inStock}
                           </span>
                         )}
@@ -494,10 +485,10 @@ export default function Products() {
                             setProductToRestock(p);
                             setRestockQuantity('');
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition active:scale-95 ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
                             dark
-                              ? 'border-[#08D9C0]/40 text-[#08D9C0] hover:bg-[#08D9C0]/10'
-                              : 'border-teal-200 text-[#087E73] hover:bg-teal-50'
+                              ? 'border-[#2A3537] text-slate-100 hover:border-[#08D9C0]'
+                              : 'border-slate-300 text-slate-800 hover:border-[#087E73]'
                           }`}
                         >
                           <PackagePlus className="w-3.5 h-3.5" />
@@ -517,9 +508,9 @@ export default function Products() {
       {/* ADD PRODUCT MODAL (Scrollable, mobile-responsive) */}
       {/* ============================================================ */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4 animate-fadeIn">
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-3 sm:p-4 animate-fadeIn">
           <div
-            className={`border rounded-3xl p-5 sm:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl ${
+            className={`border rounded-2xl p-5 sm:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl ${
               dark ? 'bg-[#101516] border-[#202829] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
@@ -552,8 +543,8 @@ export default function Products() {
                     if (!unitManuallySelected) setUnit(suggestProductUnit(e.target.value));
                   }}
                   placeholder={t.products.productNamePlaceholder}
-                  className={`w-full rounded-xl px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                  className={`w-full rounded-lg px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
@@ -572,8 +563,8 @@ export default function Products() {
                     value={buyingPrice}
                     onChange={(e) => setBuyingPrice(e.target.value)}
                     placeholder="900"
-                    className={`w-full rounded-xl px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                      dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    className={`w-full rounded-lg px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                      dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
                     }`}
                   />
                 </div>
@@ -589,8 +580,8 @@ export default function Products() {
                     value={sellingPrice}
                     onChange={(e) => setSellingPrice(e.target.value)}
                     placeholder="1250"
-                    className={`w-full rounded-xl px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                      dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    className={`w-full rounded-lg px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                      dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
                     }`}
                     required
                   />
@@ -610,8 +601,8 @@ export default function Products() {
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     placeholder="10"
-                    className={`w-full rounded-xl px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                      dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    className={`w-full rounded-lg px-4 py-2.5 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                      dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
                     }`}
                     required
                   />
@@ -647,7 +638,7 @@ export default function Products() {
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition ${
+                  className={`px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                     dark ? 'bg-[#07090A] text-[#B4BABB] hover:text-white' : 'bg-slate-100 text-slate-700 hover:text-slate-900'
                   }`}
                 >
@@ -655,7 +646,7 @@ export default function Products() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform"
+                  className="px-5 py-2.5 rounded-lg bg-[#08D9C0] text-slate-950 font-semibold text-xs sm:text-sm hover:bg-[#07c8b1] transition-colors"
                 >
                   {t.products.createProductBtn}
                 </button>
@@ -669,9 +660,9 @@ export default function Products() {
       {/* RESTOCK MODAL */}
       {/* ============================================================ */}
       {productToRestock && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
+        <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4 animate-fadeIn">
           <div
-            className={`w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl ${
+            className={`w-full max-w-md rounded-2xl border p-5 sm:p-6 shadow-xl ${
               dark ? 'bg-[#101516] border-[#202829] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
@@ -704,8 +695,8 @@ export default function Products() {
                   value={restockQuantity}
                   onChange={(e) => setRestockQuantity(e.target.value)}
                   placeholder="e.g. 10"
-                  className={`w-full rounded-xl px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
-                    dark ? 'bg-[#07090A] border-[#202829] text-white' : 'bg-white border-slate-300 text-slate-900'
+                  className={`w-full rounded-lg px-4 py-3 text-sm border focus:outline-none focus:ring-2 focus:ring-[#08D9C0]/30 focus:border-[#08D9C0] transition ${
+                    dark ? 'bg-[#07090A] border-[#202829] text-white placeholder-slate-400' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
                   }`}
                   required
                 />
@@ -714,7 +705,7 @@ export default function Products() {
                 <button
                   type="button"
                   onClick={() => setProductToRestock(null)}
-                  className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition ${
+                  className={`px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                     dark ? 'text-slate-300 hover:bg-white/5' : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
@@ -722,7 +713,7 @@ export default function Products() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-bold text-xs sm:text-sm hover:opacity-95 shadow-md active:scale-95 transition-transform"
+                  className="px-5 py-2.5 rounded-lg bg-[#08D9C0] text-slate-950 font-semibold text-xs sm:text-sm hover:bg-[#07c8b1] transition-colors"
                 >
                   {t.products.confirmStock}
                 </button>
@@ -731,6 +722,26 @@ export default function Products() {
           </div>
         </div>
       )}
+      {/* ============================================================ */}
+      {/* AI PAPER & SHELF SCANNER MODAL */}
+      {/* ============================================================ */}
+      <AIShelfScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => {
+          setIsScannerOpen(false);
+          window.dispatchEvent(new CustomEvent('noza:tour-practice-ended'));
+        }}
+        dark={dark}
+        lang={lang}
+        shop={shop}
+        products={products}
+        addProduct={addProduct}
+        addStock={addStock}
+        updateShopCredits={updateShopCredits}
+        onImported={({ created, restocked }) => {
+          setScanSuccessMessage(t.products.importSuccessSummary(created, restocked));
+        }}
+      />
     </div>
   );
 }

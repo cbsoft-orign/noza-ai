@@ -10,15 +10,18 @@ export default function WelcomeHeader() {
   const dark = theme === 'dark';
 
   return (
-    <div className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+    <div
+      data-tour="dashboard-welcome"
+      className="mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4"
+    >
       <div>
-        <h2 className={`text-2xl sm:text-3xl font-black tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
+        <h2 className={`text-2xl sm:text-3xl font-bold tracking-tight ${dark ? 'text-white' : 'text-slate-900'}`}>
           {t.dashboard.welcomeBack}{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#087E73] to-[#08D9C0]">
+          <span className={dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}>
             {user.name || 'Owner'}!
           </span>
         </h2>
-        <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-[#B4BABB]' : 'text-slate-600'}`}>
+        <p className={`text-xs sm:text-sm mt-1 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
           {t.dashboard.subtitle(shop.name || 'Duka', shop.village || 'Kigali')}
         </p>
       </div>
@@ -28,23 +31,23 @@ export default function WelcomeHeader() {
         <button
           type="button"
           onClick={() => navigate('/billing')}
-          className={`px-3.5 py-1.5 rounded-xl border flex items-center gap-2 shadow-sm transition active:scale-95 ${
-            dark ? 'bg-[#101516] border-[#202829] hover:border-[#08D9C0]' : 'bg-white border-slate-200 hover:border-teal-300'
+          className={`px-3.5 py-1.5 rounded-xl border flex items-center gap-2 transition ${
+            dark ? 'bg-[#101516] border-[#242D2F] hover:border-[#08D9C0]/60' : 'bg-white border-slate-200 hover:border-[#087E73]/50'
           }`}
         >
-          <span className={`text-[11px] ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{t.dashboard.planLabel}</span>
-          <span className="text-xs font-extrabold uppercase text-[#08D9C0] flex items-center gap-1">
+          <span className={`text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.dashboard.planLabel}</span>
+          <span className={`text-xs font-bold uppercase flex items-center gap-1 ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>
             <Sparkles className="w-3 h-3" />
             {shop.plan}{t.dashboard.planSuffix ? ` ${t.dashboard.planSuffix}` : ''}
           </span>
         </button>
 
         <div
-          className={`px-3.5 py-1.5 rounded-xl border flex items-center gap-2 shadow-sm ${
-            dark ? 'bg-[#101516] border-[#202829]' : 'bg-white border-slate-200'
+          className={`px-3.5 py-1.5 rounded-xl border flex items-center gap-2 ${
+            dark ? 'bg-[#101516] border-[#242D2F]' : 'bg-white border-slate-200'
           }`}
         >
-          <span className={`text-[11px] ${dark ? 'text-[#B4BABB]' : 'text-slate-500'}`}>{t.dashboard.creditsLabel}</span>
+          <span className={`text-[11px] ${dark ? 'text-slate-300' : 'text-slate-600'}`}>{t.dashboard.creditsLabel}</span>
           <span className={`text-xs font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
             {t.dashboard.creditsLeft(shop.credits)}
           </span>

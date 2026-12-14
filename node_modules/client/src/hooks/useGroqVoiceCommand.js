@@ -86,7 +86,12 @@ export default function useGroqVoiceCommand() {
 
       if (!response.ok || (data && data.ok === false)) {
         const errorMsg = data?.message || `Voice processing failed (${response.status}). Please try again.`;
-        throw new Error(errorMsg);
+        const err = new Error(errorMsg);
+        if (response.status === 402 || data?.code === 'INSUFFICIENT_CREDITS') {
+          err.code = 'INSUFFICIENT_CREDITS';
+          err.creditsRemaining = data?.credits_remaining ?? 0;
+        }
+        throw err;
       }
 
       if (!data || typeof data.corrected_text !== 'string' || typeof data.action !== 'string') {

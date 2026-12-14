@@ -452,6 +452,7 @@ async function handleVoiceCommandPost(
           p_quantity: command.quantity,
           p_sold_by: attributionResult.attribution.soldBy,
           p_sold_by_user_id: attributionResult.attribution.soldByUserId,
+          p_payment_method: 'cash',
         });
         if (saleError) {
           console.error('Voice cash sale could not be recorded', saleError);

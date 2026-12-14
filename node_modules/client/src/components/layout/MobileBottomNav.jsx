@@ -35,9 +35,9 @@ export default function MobileBottomNav({ onOpenMenu }) {
       aria-label="Mobile Navigation"
       className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t pb-[env(safe-area-inset-bottom)] transition-colors ${
         dark
-          ? 'bg-[#07090A]/95 border-[#202829] text-slate-400'
-          : 'bg-white/95 border-slate-200 text-slate-500'
-      } backdrop-blur-md shadow-[0_-4px_20px_rgba(0,0,0,0.08)]`}
+          ? 'bg-[#0B0F10] border-[#202829] text-slate-300'
+          : 'bg-white border-slate-200 text-slate-600'
+      }`}
     >
       <div className="flex items-center justify-around h-16 px-2 max-w-lg mx-auto">
         {navItems.map((item) => {
@@ -48,24 +48,28 @@ export default function MobileBottomNav({ onOpenMenu }) {
               <NavLink
                 key={item.to}
                 to={item.to}
-                className="flex flex-col items-center justify-center relative -top-3.5 transition-transform active:scale-95 group"
+                className="flex flex-col items-center justify-center relative -top-2.5 transition-transform active:scale-95 group"
               >
                 {({ isActive }) => (
                   <>
                     <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-all ${
-                        isActive
-                          ? 'bg-gradient-to-tr from-[#087E73] to-[#08D9C0] text-black shadow-[#08D9C0]/40 ring-2 ring-[#08D9C0]'
-                          : 'bg-gradient-to-tr from-[#087E73] to-[#08D9C0] text-black shadow-[#08D9C0]/25 hover:brightness-110'
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center shadow-sm transition-colors ${
+                        dark
+                          ? isActive
+                            ? 'bg-[#08D9C0] text-slate-950'
+                            : 'bg-[#161D1E] border border-[#2A3537] text-[#08D9C0]'
+                          : isActive
+                          ? 'bg-[#087E73] text-white'
+                          : 'bg-slate-900 text-white'
                       }`}
                     >
-                      <Icon className="w-5 h-5 stroke-[2.5]" />
+                      <Icon className="w-5 h-5 stroke-[2.2]" />
                     </div>
                     <span
                       className={`text-[10px] font-bold mt-1 ${
                         isActive
                           ? dark ? 'text-[#08D9C0]' : 'text-[#087E73]'
-                          : dark ? 'text-slate-300' : 'text-slate-700'
+                          : dark ? 'text-slate-200' : 'text-slate-700'
                       }`}
                     >
                       {item.label}
@@ -117,7 +121,7 @@ export default function MobileBottomNav({ onOpenMenu }) {
           onClick={onOpenMenu}
           aria-label={lang === 'rw' ? 'Ibindi' : 'More Menu'}
           className={`flex flex-col items-center justify-center w-14 py-1 rounded-xl transition-all active:scale-95 ${
-            dark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-800'
+            dark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Menu className="w-5 h-5 stroke-[1.8]" />

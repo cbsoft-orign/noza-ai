@@ -258,6 +258,7 @@ revoke all on table public.customer_orders from anon, authenticated;
 grant all on table public.customer_orders to service_role;
 
 drop function if exists public.confirm_customer_order(uuid, uuid, text, text);
+drop function if exists public.confirm_customer_order(uuid, uuid, text, text, uuid);
 create or replace function public.confirm_customer_order(
   p_order_id uuid,
   p_shop_id uuid,
@@ -446,12 +447,14 @@ revoke all on table public.shop_mobile_transactions from anon, authenticated;
 grant all on table public.shop_mobile_transactions to service_role;
 
 drop function if exists public.record_shop_cash_sale(uuid, uuid, numeric, text);
+drop function if exists public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid);
 create or replace function public.record_shop_cash_sale(
   p_shop_id uuid,
   p_product_id uuid,
   p_quantity numeric,
   p_sold_by text,
-  p_sold_by_user_id uuid
+  p_sold_by_user_id uuid,
+  p_payment_method text
 )
 returns uuid
 language plpgsql
@@ -465,7 +468,8 @@ declare
   seller_user_id uuid;
   seller_name text;
 begin
-  if p_quantity <= 0 or p_sold_by not in ('owner', 'worker') then return null; end if;
+  if p_quantity <= 0 or p_sold_by not in ('owner', 'worker')
+     or coalesce(p_payment_method, '') not in ('cash', 'mtn_momo', 'airtel_money') then return null; end if;
   if p_sold_by = 'worker' then
     select id, nullif(btrim(name), '')
       into seller_user_id, seller_name
@@ -494,11 +498,11 @@ begin
   update public.products set quantity = quantity - p_quantity where id = p_product_id;
   insert into public.sales (
     shop_id, product_id, quantity_sold, selling_price_at_time, buying_price_at_time,
-    profit, sold_by, sold_by_user_id, sold_by_name, payment_method
+    profit, sold_by, sold_by_user_id, sold_by_name, payment_method, mobile_provider
   ) values (
     p_shop_id, p_product_id, p_quantity, product_row.selling_price, product_row.buying_price,
     p_quantity * (product_row.selling_price - product_row.buying_price), p_sold_by,
-    seller_user_id, seller_name, 'cash'
+    seller_user_id, seller_name, p_payment_method, null
   ) returning id into sale_id;
   return sale_id;
 end;
@@ -777,12 +781,14 @@ begin
 end;
 $$;
 
+drop function if exists public.confirm_customer_order(uuid, uuid, text, text, uuid);
 create or replace function public.confirm_customer_order(
   p_order_id uuid,
   p_shop_id uuid,
   p_reviewed_by text,
   p_sold_by text,
-  p_sold_by_user_id uuid
+  p_sold_by_user_id uuid,
+  p_payment_method text
 )
 returns text
 language plpgsql
@@ -797,6 +803,7 @@ declare
   reserved_quantity numeric(12,2);
   seller_user_id uuid;
   seller_name text;
+  recorded_payment_method text;
 begin
   select * into order_row
     from public.customer_orders
@@ -812,10 +819,13 @@ begin
     if not found or seller_name is null then return 'INVALID_WORKER'; end if;
   end if;
 
-  if order_row.payment_method = 'cash' then
-    if order_row.status <> 'pending' then return 'NOT_PENDING'; end if;
-  elsif order_row.status <> 'payment_received' or order_row.payment_status <> 'paid' then
-    return 'PAYMENT_REQUIRED';
+  if order_row.status = 'payment_received' and order_row.payment_status = 'paid' then
+    recorded_payment_method := order_row.payment_method;
+  elsif order_row.status in ('pending', 'awaiting_payment', 'payment_pending')
+        and coalesce(p_payment_method, '') in ('cash', 'mtn_momo', 'airtel_money') then
+    recorded_payment_method := p_payment_method;
+  else
+    return 'NOT_PENDING';
   end if;
 
   for line in
@@ -857,12 +867,15 @@ begin
     ) values (
       p_shop_id, product_row.id, order_quantity, (line->>'unit_price')::numeric, product_row.buying_price,
       order_quantity * ((line->>'unit_price')::numeric - product_row.buying_price),
-      p_sold_by, seller_user_id, seller_name, order_row.payment_method, order_row.mobile_provider
+      p_sold_by, seller_user_id, seller_name, recorded_payment_method,
+      case when order_row.status = 'payment_received' then order_row.mobile_provider else null end
     );
   end loop;
 
   update public.customer_orders
-     set status = 'confirmed', reviewed_at = now(), reviewed_by = p_reviewed_by,
+     set status = 'confirmed', payment_method = recorded_payment_method, payment_status = 'paid',
+         mobile_provider = case when order_row.status = 'payment_received' then order_row.mobile_provider else null end,
+         reviewed_at = now(), reviewed_by = p_reviewed_by,
          stock_reserved_until = null
    where id = p_order_id;
   return 'CONFIRMED';
@@ -936,16 +949,16 @@ revoke all on function public.approve_customer_order(uuid, uuid, text) from publ
 grant execute on function public.approve_customer_order(uuid, uuid, text) to service_role;
 revoke all on function public.complete_customer_order_payment(uuid, text, numeric, text, text) from public, anon, authenticated;
 grant execute on function public.complete_customer_order_payment(uuid, text, numeric, text, text) to service_role;
-revoke all on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid) from public, anon, authenticated;
-grant execute on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid) to service_role;
+revoke all on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.record_shop_cash_sale(uuid, uuid, numeric, text, uuid, text) to service_role;
 revoke all on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.start_shop_mobile_sale(uuid, uuid, numeric, text, text, text, uuid, uuid) to service_role;
 revoke all on function public.complete_shop_mobile_sale(uuid, numeric, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.complete_shop_mobile_sale(uuid, numeric, text, text, text, text) to service_role;
 revoke all on function public.reject_shop_mobile_sale(uuid, text) from public, anon, authenticated;
 grant execute on function public.reject_shop_mobile_sale(uuid, text) to service_role;
-revoke all on function public.confirm_customer_order(uuid, uuid, text, text, uuid) from public, anon, authenticated;
-grant execute on function public.confirm_customer_order(uuid, uuid, text, text, uuid) to service_role;
+revoke all on function public.confirm_customer_order(uuid, uuid, text, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.confirm_customer_order(uuid, uuid, text, text, uuid, text) to service_role;
 revoke all on function public.create_shop_payout(uuid, numeric, text, text, uuid) from public, anon, authenticated;
 grant execute on function public.create_shop_payout(uuid, numeric, text, text, uuid) to service_role;
 revoke all on function public.complete_shop_payout(uuid, text, text, text, text) from public, anon, authenticated;

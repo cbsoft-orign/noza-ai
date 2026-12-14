@@ -16,15 +16,11 @@ export default function CustomerShop() {
   const [cart, setCart] = useState({});
   const [customerName, setCustomerName] = useState('');
   const [note, setNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('cash');
-  const [payerPhone, setPayerPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [startingPayment, setStartingPayment] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [orderAccessToken, setOrderAccessToken] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
-  const [providerStatus, setProviderStatus] = useState('');
   const [invoice, setInvoice] = useState(null);
   const [receiptError, setReceiptError] = useState('');
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
@@ -55,7 +51,6 @@ export default function CustomerShop() {
   useEffect(() => {
     setOrderAccessToken('');
     setOrderStatus('');
-    setProviderStatus('');
     setInvoice(null);
     setReceiptError('');
     if (!shopId) return;
@@ -87,7 +82,6 @@ export default function CustomerShop() {
         if (!active) return;
         setReceiptError('');
         setOrderStatus(data.status);
-        setProviderStatus(data.provider_status || '');
         if (data.status === 'confirmed') setInvoice(data.invoice);
         if (['pending', 'awaiting_payment', 'payment_pending', 'payment_received'].includes(data.status)) {
           timer = setTimeout(checkOrder, 5000);
@@ -140,20 +134,7 @@ export default function CustomerShop() {
         downloadInvoice: 'Kuramo inyemezabuguzi (PDF)',
         downloadingInvoice: 'Inyemezabuguzi irategurwa...',
         invoiceError: 'Ntibyashobotse gutegura inyemezabuguzi. Ongera ugerageze.',
-        cash: 'Amafaranga',
-        momo: 'MTN MoMo',
-        airtel: 'Airtel Money',
-        phone: 'Nomero ya telefoni yo kwishyura',
-        choosePayment: 'Uburyo bwo kwishyura',
-        paymentWaiting: 'Emeza ubusabe bwo kwishyura kuri telefoni yawe.',
-        paymentChecking: 'Turimo kugenzura niba ubusabe bwo kwishyura bwoherejwe. Komeza kuri uru rupapuro.',
-        paymentFailed: 'Uburyo bwo kwishyura kuri telefoni ntibwashoboye kwishyura. Ongera ugenzure konti ya mobile money ugerageze nanone, cyangwa ubaze iduka.',
-        retryPayment: 'Ongera ugerageze kwishyura',
         paymentReceived: 'Kwishyura kwemejwe. Tegereza umukozi urangize igurisha.',
-        pay: 'Ishyura ubu',
-        approvePayment: 'Emeza ubwishyu',
-        paymentError: 'Ntibyashobotse gutangira kwishyura.',
-        stockApproved: 'Ibicuruzwa byemejwe. Komeza wishyure.',
       }
     : {
         loading: 'Loading shop...',
@@ -179,20 +160,7 @@ export default function CustomerShop() {
         downloadInvoice: 'Download invoice (PDF)',
         downloadingInvoice: 'Preparing invoice...',
         invoiceError: 'Could not prepare your invoice. Please try again.',
-        cash: 'Cash',
-        momo: 'MTN MoMo',
-        airtel: 'Airtel Money',
-        phone: 'Mobile-money phone number',
-        choosePayment: 'Payment method',
-        paymentWaiting: 'Approve the payment request on your phone.',
-        paymentChecking: 'We are checking whether PawaPay sent the request. Keep this page open; do not start another payment yet.',
-        paymentFailed: 'The mobile-money provider could not process this payment. Check the wallet and try again, or contact the shop.',
-        retryPayment: 'Try mobile payment again',
         paymentReceived: 'Payment verified. Waiting for shop staff to complete the sale.',
-        pay: 'Pay now',
-        approvePayment: 'Approve payment',
-        paymentError: 'Could not start mobile-money payment.',
-        stockApproved: 'Stock is approved. Continue to payment.',
       };
 
   const setProductQuantity = (product, value) => {
@@ -213,11 +181,6 @@ export default function CustomerShop() {
       setSubmitError(text.empty);
       return;
     }
-    if (paymentMethod !== 'cash' && !/^(\+?250|0)?7\d{8}$/.test(payerPhone.replace(/[\s-]/g, ''))) {
-      setSubmitError(text.phone);
-      return;
-    }
-
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -229,9 +192,6 @@ export default function CustomerShop() {
           shop_id: shopId,
           customer_name: customerName,
           note,
-          payment_method: paymentMethod,
-          mobile_provider: paymentMethod === 'mtn_momo' ? 'MTN_MOMO_RWA' : paymentMethod === 'airtel_money' ? 'AIRTEL_RWA' : null,
-          payer_phone: payerPhone,
           items: selectedItems.map(({ product, quantity }) => ({ product_id: product.id, quantity })),
         }),
       });
@@ -253,26 +213,6 @@ export default function CustomerShop() {
       setSubmitError(submitError.message || 'Could not send your request. Please try again.');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const startMobilePayment = async () => {
-    setStartingPayment(true);
-    setReceiptError('');
-    try {
-      const response = await fetch(apiUrl('/api/customer-orders/receipt'), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${orderAccessToken}` },
-        credentials: 'omit',
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.message || text.paymentError);
-      setOrderStatus(data.status || 'payment_pending');
-      setProviderStatus(data.provider_status || '');
-    } catch (error) {
-      setReceiptError(error.message || text.paymentError);
-    } finally {
-      setStartingPayment(false);
     }
   };
 
@@ -376,16 +316,16 @@ export default function CustomerShop() {
   return (
     <main className={`min-h-screen px-4 py-8 sm:px-6 ${dark ? 'bg-[#07090A] text-white' : 'bg-slate-50 text-slate-900'}`}>
       <div className="mx-auto max-w-3xl space-y-6">
-        <header className="rounded-3xl bg-gradient-to-br from-[#087E73] to-[#08D9C0] p-6 text-slate-950 shadow-lg sm:p-8">
+        <header className={`rounded-2xl border p-6 sm:p-8 ${dark ? 'bg-[#101516] border-[#202829] text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
           <div className="flex items-start gap-4">
-            <div className="rounded-2xl bg-black/10 p-3"><ShoppingBag className="h-7 w-7" /></div>
+            <div className={`rounded-xl p-3 ${dark ? 'bg-[#07090A] text-[#08D9C0]' : 'bg-teal-50 text-[#087E73]'}`}><ShoppingBag className="h-7 w-7" /></div>
             <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] opacity-70">NOZA · {isKinyarwanda ? 'IDUKA' : 'SHOP'}</p>
+              <p className={`text-xs font-bold uppercase tracking-[0.18em] ${dark ? 'text-[#08D9C0]' : 'text-[#087E73]'}`}>NOZA · {isKinyarwanda ? 'IDUKA' : 'SHOP'}</p>
               <h1 className="mt-1 break-words text-2xl font-extrabold sm:text-3xl">
                 {loading ? text.loading : shop?.name || text.unavailable}
               </h1>
               {shop?.village && (
-                <p className="mt-2 flex items-center gap-1.5 text-sm font-medium opacity-80">
+                <p className={`mt-2 flex items-center gap-1.5 text-sm font-medium ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                   <MapPin className="h-4 w-4" /> {shop.village}
                 </p>
               )}
@@ -412,17 +352,9 @@ export default function CustomerShop() {
                 ? text.confirmed
                 : orderStatus === 'rejected'
                   ? text.rejected
-                  : orderStatus === 'awaiting_payment'
-                    ? ['FAILED', 'REJECTED'].includes(providerStatus)
-                      ? text.paymentFailed
-                      : text.stockApproved
-                    : orderStatus === 'payment_pending'
-                      ? ['ACCEPTED', 'DUPLICATE_IGNORED', 'PROCESSING', 'IN_RECONCILIATION'].includes(providerStatus)
-                        ? text.paymentWaiting
-                        : text.paymentChecking
-                      : orderStatus === 'payment_received'
-                        ? text.paymentReceived
-                        : text.pending}
+                  : orderStatus === 'payment_received'
+                    ? text.paymentReceived
+                    : text.pending}
             </p>
             {orderStatus === 'confirmed' && invoice && (
               <div className={`mx-auto mt-7 max-w-lg rounded-2xl border p-5 text-left ${dark ? 'border-[#202829] bg-black/20' : 'border-slate-200 bg-slate-50'}`}>
@@ -450,7 +382,9 @@ export default function CustomerShop() {
                   type="button"
                   onClick={downloadInvoice}
                   disabled={downloadingInvoice}
-                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] px-4 py-3 text-sm font-extrabold text-black hover:opacity-95 disabled:opacity-60"
+                  className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold disabled:opacity-60 ${
+                    dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                  }`}
                 >
                   {downloadingInvoice ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                   {downloadingInvoice ? text.downloadingInvoice : text.downloadInvoice}
@@ -458,17 +392,6 @@ export default function CustomerShop() {
               </div>
             )}
             {orderStatus === 'pending' && <p className="mx-auto mt-3 max-w-md text-xs text-slate-500">{text.successBody}</p>}
-            {orderStatus === 'awaiting_payment' && (
-              <button
-                type="button"
-                onClick={startMobilePayment}
-                disabled={startingPayment}
-                className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] px-5 py-3 text-sm font-bold text-black hover:opacity-90 disabled:opacity-60"
-              >
-                {startingPayment ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                {startingPayment ? text.approvePayment : ['FAILED', 'REJECTED'].includes(providerStatus) ? text.retryPayment : text.pay}
-              </button>
-            )}
             {receiptError && <p role="alert" className="mx-auto mt-4 max-w-md text-sm text-rose-500">{receiptError}</p>}
             {orderStatus === 'rejected' && (
               <button
@@ -566,7 +489,7 @@ export default function CustomerShop() {
                     placeholder={text.name}
                     aria-label={text.name}
                     className={`w-full rounded-xl border px-3.5 py-3 text-sm ${
-                      dark ? 'border-[#202829] bg-[#07090A] text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900'
+                      dark ? 'border-[#242D2F] bg-[#07090A] text-white placeholder:text-slate-400' : 'border-slate-200 bg-slate-50 text-slate-900'
                     }`}
                   />
                   <input
@@ -576,54 +499,17 @@ export default function CustomerShop() {
                     placeholder={text.note}
                     aria-label={text.note}
                     className={`w-full rounded-xl border px-3.5 py-3 text-sm ${
-                      dark ? 'border-[#202829] bg-[#07090A] text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900'
+                      dark ? 'border-[#242D2F] bg-[#07090A] text-white placeholder:text-slate-400' : 'border-slate-200 bg-slate-50 text-slate-900'
                     }`}
                   />
                 </div>
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-bold">{text.choosePayment}</legend>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {[
-                      ['cash', text.cash],
-                      ['mtn_momo', text.momo],
-                      ['airtel_money', text.airtel],
-                    ].map(([value, label]) => (
-                      <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold ${
-                        paymentMethod === value ? 'border-[#08D9C0] bg-[#08D9C0]/10 text-[#087E73]' : dark ? 'border-[#202829]' : 'border-slate-200'
-                      }`}>
-                        <input
-                          type="radio"
-                          name="customer-payment-method"
-                          value={value}
-                          checked={paymentMethod === value}
-                          onChange={() => setPaymentMethod(value)}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                  {paymentMethod !== 'cash' && (
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      maxLength={20}
-                      required
-                      value={payerPhone}
-                      onChange={(event) => setPayerPhone(event.target.value)}
-                      placeholder={text.phone}
-                      aria-label={text.phone}
-                      className={`w-full rounded-xl border px-3.5 py-3 text-sm ${
-                        dark ? 'border-[#202829] bg-[#07090A] text-white placeholder:text-slate-500' : 'border-slate-200 bg-slate-50 text-slate-900'
-                      }`}
-                    />
-                  )}
-                </fieldset>
                 {submitError && <p role="alert" className="text-sm font-semibold text-rose-500">{submitError}</p>}
                 <button
                   type="submit"
                   disabled={submitting || products.length === 0}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] px-5 py-3.5 text-sm font-extrabold text-black shadow-lg shadow-[#08D9C0]/15 hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 ${
+                    dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+                  }`}
                 >
                   {submitting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                   {submitting ? text.submitting : text.submit}

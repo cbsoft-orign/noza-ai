@@ -62,6 +62,63 @@ textarea {
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes phoneFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-phoneFloat {
+  animation: phoneFloat 6s ease-in-out infinite;
+}
+
+@keyframes bubblePop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-bubblePop {
+  animation: bubblePop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.phone-hero-tilt {
+  transform: none;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-style: preserve-3d;
+}
+
+@media (min-width: 768px) {
+  .phone-hero-tilt {
+    transform: rotateY(-12deg) rotateX(4deg);
+  }
+
+  .phone-hero-stage:hover .phone-hero-tilt,
+  .phone-hero-stage:focus-within .phone-hero-tilt {
+    transform: rotateY(0deg) rotateX(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-phoneFloat,
+  .animate-bubblePop,
+  .animate-fadeIn {
+    animation: none !important;
+  }
+  .phone-hero-tilt {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
 /* Mobile bottom safe area padding */
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));

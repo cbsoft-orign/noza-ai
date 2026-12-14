@@ -32,6 +32,7 @@ export default function Billing() {
   const [payments, setPayments] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [plans, setPlans] = useState([]);
+  const [plansError, setPlansError] = useState('');
 
   useEffect(() => {
     if (shop.phone) {
@@ -41,15 +42,20 @@ export default function Billing() {
 
   const loadPlans = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl('/api/plans'));
+      const res = await fetch(apiUrl('/api/plans'), { cache: 'no-store' });
       const data = await res.json();
-      if (res.ok && data.ok && Array.isArray(data.plans)) {
-        setPlans(data.plans);
+      if (!res.ok || !data.ok || !Array.isArray(data.plans)) {
+        throw new Error(data.message || 'Could not load payment plans.');
       }
-    } catch {
-      // Fallback to translated static defaults if offline
+      setPlans(data.plans);
+      setPlansError('');
+    } catch (error) {
+      console.error('Payment plan refresh failed', error);
+      setPlansError(lang === 'rw'
+        ? 'Ntibyashobotse kuvugurura amakuru ya gahunda z’ubwishyu.'
+        : 'Could not refresh payment plan details. The displayed information may be outdated.');
     }
-  }, []);
+  }, [lang]);
 
   const loadPayments = useCallback(async () => {
     try {
@@ -75,6 +81,7 @@ export default function Billing() {
   useEffect(() => {
     const syncBillingStatus = () => {
       if (document.visibilityState === 'hidden') return;
+      loadPlans();
       loadPayments();
       refreshShopData().catch(() => {});
     };
@@ -82,13 +89,17 @@ export default function Billing() {
     window.addEventListener('focus', syncBillingStatus);
     document.addEventListener('visibilitychange', syncBillingStatus);
     const intervalId = hasPendingPayments ? window.setInterval(syncBillingStatus, 10_000) : null;
+    const planIntervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') loadPlans();
+    }, 30_000);
 
     return () => {
       window.removeEventListener('focus', syncBillingStatus);
       document.removeEventListener('visibilitychange', syncBillingStatus);
       if (intervalId) window.clearInterval(intervalId);
+      window.clearInterval(planIntervalId);
     };
-  }, [hasPendingPayments, loadPayments, refreshShopData]);
+  }, [hasPendingPayments, loadPayments, loadPlans, refreshShopData]);
 
   const freeCfg = plans.find((p) => p.id === 'free');
   const dailyCfg = plans.find((p) => p.id === 'daily');
@@ -150,7 +161,9 @@ export default function Billing() {
       {successMsg && (
         <div
           role="status"
-          className="p-4 rounded-2xl bg-[#087E73]/20 border border-[#08D9C0] text-[#08D9C0] font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn shadow-lg shadow-[#08D9C0]/10"
+          className={`p-4 rounded-xl border font-semibold text-xs sm:text-sm flex items-center gap-2.5 animate-fadeIn ${
+            dark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
         >
           <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{successMsg}</span>
@@ -159,19 +172,26 @@ export default function Billing() {
       {errorMsg && (
         <div
           role="alert"
-          className="p-4 rounded-2xl bg-red-500/10 border border-red-500/40 text-red-400 font-semibold text-xs sm:text-sm shadow-md"
+          className={`p-4 rounded-xl border font-semibold text-xs sm:text-sm ${
+            dark ? 'bg-red-500/10 border-red-500/40 text-red-300' : 'bg-red-50 border-red-200 text-red-800'
+          }`}
         >
           {errorMsg}
         </div>
       )}
+      {plansError && (
+        <p role="status" className={`text-xs sm:text-sm ${dark ? 'text-amber-300' : 'text-amber-800'}`}>
+          {plansError}
+        </p>
+      )}
 
       {/* Plan Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+      <div data-tour="billing-plans" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
         {/* Starter Free Plan */}
         <div
-          className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col justify-between shadow-sm ${
+          className={`p-5 sm:p-6 rounded-2xl border transition-colors flex flex-col justify-between ${
             shop.plan === 'free'
-              ? 'border-[#08D9C0] ring-1 ring-[#08D9C0]/50'
+              ? 'border-[#08D9C0]'
               : dark
               ? 'border-[#202829]'
               : 'border-slate-200'
@@ -439,10 +459,12 @@ export default function Billing() {
           <button
             type="submit"
             disabled={processing || hasPendingPayments || !provider}
-            className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#087E73] to-[#08D9C0] text-black font-extrabold text-sm sm:text-base hover:opacity-95 transition-all shadow-lg shadow-[#08D9C0]/20 flex items-center justify-center gap-2 mt-4 active:scale-95 disabled:opacity-50"
+            className={`w-full py-3.5 rounded-xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 mt-4 disabled:opacity-50 ${
+              dark ? 'bg-[#08D9C0] text-slate-950 hover:bg-[#07c8b1]' : 'bg-[#087E73] text-white hover:bg-[#076c63]'
+            }`}
           >
             {processing ? (
-              <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : (
               <Zap className="w-5 h-5" />
             )}

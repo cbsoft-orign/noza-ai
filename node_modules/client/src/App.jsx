@@ -13,6 +13,7 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Products = lazy(() => import('./pages/Products'));
 const POS = lazy(() => import('./pages/POS'));
+const CustomerOrders = lazy(() => import('./pages/CustomerOrders'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Team = lazy(() => import('./pages/Team'));
 const Billing = lazy(() => import('./pages/Billing'));
@@ -101,6 +102,7 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/products" element={<Products />} />
                 <Route path="/pos" element={<POS />} />
+                <Route path="/orders" element={<CustomerOrders />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/team" element={<Team />} />
                 <Route path="/billing" element={<Billing />} />
